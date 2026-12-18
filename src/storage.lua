@@ -67,6 +67,10 @@ function writeProfilesFile()
     if #currentBanned > 0 then
         current.Banned = currentBanned
     end
+    local currentBannedGods = sortedKeys(BannedGods)
+    if #currentBannedGods > 0 then
+        current.BannedGods = currentBannedGods
+    end
     if LoadedProfile ~= nil then
         current.Profile = LoadedProfile
     end
@@ -77,6 +81,9 @@ function writeProfilesFile()
         out[name] = { Description = profile.Description }
         if #profile.Banned > 0 then
             out[name].Banned = profile.Banned
+        end
+        if profile.BannedGods ~= nil and #profile.BannedGods > 0 then
+            out[name].BannedGods = profile.BannedGods
         end
     end
 
@@ -104,6 +111,7 @@ end
 function readProfilesFile()
     Save = {}
     CurrentBans = {}
+    BannedGods = {}
     CurrentListInFile = false
     LoadedProfile = nil
     ProfilesFileUnreadable = false
@@ -137,9 +145,16 @@ function readProfilesFile()
         for _, key in ipairs(data.Current.Banned or {}) do
             CurrentBans[key] = true
         end
+        for _, godKey in ipairs(data.Current.BannedGods or {}) do
+            BannedGods[godKey] = true
+        end
     end
     for name, profile in pairs(data.Profiles or {}) do
-        Save[tostring(name)] = { Description = tostring(profile.Description or ""), Banned = profile.Banned or {} }
+        Save[tostring(name)] = {
+            Description = tostring(profile.Description or ""),
+            Banned = profile.Banned or {},
+            BannedGods = profile.BannedGods or {},
+        }
     end
     if data.Current ~= nil and Save[data.Current.Profile] ~= nil then
         LoadedProfile = data.Current.Profile
@@ -168,6 +183,7 @@ function fixProfilesFile()
 
     Save = {}
     CurrentBans = {}
+    BannedGods = {}
     LoadedProfile = nil
     CurrentListInFile = true
     ProfilesFileUnreadable = false

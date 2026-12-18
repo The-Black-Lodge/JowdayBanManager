@@ -29,11 +29,11 @@ local function addGod(godKey, nameTextId, boonLists)
             table.insert(boons, addBoon(godKey, boonKey, color))
         end
     end
-    Gods[godKey] = { Name = game.GetDisplayName({ Text = nameTextId }), NameTextId = nameTextId, Boons = boons }
+    local lootData = game.LootData[godKey]
+    local bannable = lootData ~= nil and lootData.GodLoot == true and not lootData.DebugOnly
+    Gods[godKey] = { Name = game.GetDisplayName({ Text = nameTextId }), NameTextId = nameTextId, Boons = boons, Bannable = bannable }
 end
 
--- Display names are read once in populateBoons. When the player changes the game language,
--- read them again so the menu shows the new language.
 function refreshDisplayNamesIfLanguageChanged()
     local language = game.GetLanguage({})
     if language == NamesLanguage then return end
@@ -106,6 +106,62 @@ function setBan(key, banned)
     writeProfilesFile()
 end
 
+local function setRunGodBan(godKey, banned)
+    if game.CurrentRun == nil then return end
+    if banned then
+        game.CurrentRun.BanManagerBannedGods = game.CurrentRun.BanManagerBannedGods or {}
+        game.CurrentRun.BanManagerBannedGods[godKey] = true
+    elseif game.CurrentRun.BanManagerBannedGods ~= nil then
+        game.CurrentRun.BanManagerBannedGods[godKey] = nil
+    end
+end
+
+local function setRunGodBans(bannedGods)
+    if game.CurrentRun == nil then return end
+    game.CurrentRun.BanManagerBannedGods = {}
+    for godKey in pairs(bannedGods) do
+        game.CurrentRun.BanManagerBannedGods[godKey] = true
+    end
+end
+
+function allGodsBanned()
+    local anyBannable = false
+    for godKey, god in pairs(Gods) do
+        if god.Bannable then
+            if not BannedGods[godKey] then return false end
+            anyBannable = true
+        end
+    end
+    return anyBannable
+end
+
+function setGodBan(godKey, banned)
+    BannedGods[godKey] = banned or nil
+    setRunGodBan(godKey, banned)
+    writeProfilesFile()
+end
+
+-- thank you zerp :hoy:
+function removeBannedGods(lootNames, allowEmpty)
+    local run = game.CurrentRun
+    local banned = run ~= nil and run.BanManagerBannedGods or nil
+    if banned == nil or next(banned) == nil or lootNames == nil then return lootNames end
+
+    local metThisRun = {}
+    for _, lootName in pairs(game.GetInteractedGodsThisRun()) do
+        metThisRun[lootName] = true
+    end
+
+    local output = {}
+    for _, lootName in pairs(lootNames) do
+        if not banned[lootName] or metThisRun[lootName] then
+            table.insert(output, lootName)
+        end
+    end
+    if next(output) == nil and not allowEmpty then return lootNames end
+    return output
+end
+
 function resetBan(godKey)
     for _, boon in ipairs(Gods[godKey].Boons) do
         if CurrentBans[boon.Key] then
@@ -113,6 +169,8 @@ function resetBan(godKey)
             removeListBanFromRun(boon.Key)
         end
     end
+    BannedGods[godKey] = nil
+    setRunGodBan(godKey, false)
     writeProfilesFile()
 end
 
@@ -125,6 +183,8 @@ end
 function resetAllBans()
     removeListBansFromRun()
     CurrentBans = {}
+    BannedGods = {}
+    setRunGodBans(BannedGods)
     writeProfilesFile()
 end
 
@@ -157,6 +217,7 @@ function applyBansToNewRun()
     for key in pairs(CurrentBans) do
         game.CurrentRun.BannedTraits[key] = true
     end
+    setRunGodBans(BannedGods)
 end
 
 function isKnownBoon(key)
@@ -172,9 +233,17 @@ function getBanSet(profile)
     return banned
 end
 
+function getGodBanSet(profile)
+    local banned = {}
+    for _, godKey in ipairs(profile.BannedGods or {}) do
+        banned[godKey] = true
+    end
+    return banned
+end
+
 function saveLoadout(name, description)
     name = tostring(name)
-    Save[name] = { Description = description or "", Banned = sortedKeys(CurrentBans) }
+    Save[name] = { Description = description or "", Banned = sortedKeys(CurrentBans), BannedGods = sortedKeys(BannedGods) }
     LoadedProfile = name
     writeProfilesFile()
 
@@ -184,6 +253,7 @@ end
 
 function updateLoadedProfile()
     Save[LoadedProfile].Banned = sortedKeys(CurrentBans)
+    Save[LoadedProfile].BannedGods = sortedKeys(BannedGods)
     writeProfilesFile()
 end
 
@@ -199,7 +269,7 @@ function saveDefaultProfile()
         number = number + 1
         name = "default" .. number
     end
-    Save[name] = { Description = "", Banned = sortedKeys(CurrentBans) }
+    Save[name] = { Description = "", Banned = sortedKeys(CurrentBans), BannedGods = sortedKeys(BannedGods) }
     LoadedProfile = name
     writeProfilesFile()
 end
@@ -210,6 +280,8 @@ function loadLoadout(name)
     for key in pairs(CurrentBans) do
         game.CurrentRun.BannedTraits[key] = true
     end
+    BannedGods = getGodBanSet(Save[name])
+    setRunGodBans(BannedGods)
     LoadedProfile = name
     writeProfilesFile()
 
@@ -231,6 +303,13 @@ function loadedProfileChanged()
     end
     for key in pairs(banned) do
         if not CurrentBans[key] then return true end
+    end
+    local bannedGods = getGodBanSet(profile)
+    for godKey in pairs(BannedGods) do
+        if not bannedGods[godKey] then return true end
+    end
+    for godKey in pairs(bannedGods) do
+        if not BannedGods[godKey] then return true end
     end
     return false
 end

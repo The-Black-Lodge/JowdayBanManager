@@ -40,9 +40,42 @@ local function on_ready()
     end}
 
     modutil.mod.Path.Wrap("StartNewRun", function(base, prevRun, args)
+        BansPendingForNewRun = true
         local run = base(prevRun, args)
-        applyBansToNewRun()
+        if BansPendingForNewRun then
+            BansPendingForNewRun = false
+            applyBansToNewRun()
+        end
         return run
+    end)
+
+    modutil.mod.Path.Wrap("InitializeRewardStores", function(base, run)
+        local result = base(run)
+        if BansPendingForNewRun then
+            BansPendingForNewRun = false
+            applyBansToNewRun()
+        end
+        return result
+    end)
+
+    modutil.mod.Path.Wrap("SetupRoomReward", function(base, ...)
+        local previous = InSetupRoomReward
+        InSetupRoomReward = true
+        local result = base(...)
+        InSetupRoomReward = previous
+        return result
+    end)
+
+    modutil.mod.Path.Wrap("ChooseLoot", function(base, excludeLootNames, forceLootName)
+        local previous = AllowEmptyGodList
+        AllowEmptyGodList = InSetupRoomReward == true and excludeLootNames ~= nil and next(excludeLootNames) ~= nil
+        local result = base(excludeLootNames, forceLootName)
+        AllowEmptyGodList = previous
+        return result
+    end)
+
+    modutil.mod.Path.Wrap("GetEligibleLootNames", function(base, excludeLootNames)
+        return removeBannedGods(base(excludeLootNames), AllowEmptyGodList == true)
     end)
 
     modutil.mod.Path.Wrap("BanUnpickedBoonPresentation", function(base, screen, upgradeButton)

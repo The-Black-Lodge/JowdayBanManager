@@ -23,6 +23,13 @@ function drawMenu()
         return
     end
 
+    if allGodsBanned() then
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.Text, 1, 0.2, 0.2, 1)
+        rom.ImGui.TextWrapped("Banning all gods has no effect. Unban at least one!")
+        rom.ImGui.PopStyleColor()
+        rom.ImGui.Spacing()
+    end
+
     local profileLoaded = LoadedProfile ~= nil and Save[LoadedProfile] ~= nil
     local label = "Profile: " .. (profileLoaded and LoadedProfile or "none")
     local buttons = {}
@@ -60,69 +67,25 @@ function drawMenu()
     end
     rom.ImGui.Spacing()
 
-    local godKeys = {}
-    for key, _ in pairs(Gods) do
-        table.insert(godKeys, key)
+    local poolGodKeys = {}
+    local otherGodKeys = {}
+    for key, data in pairs(Gods) do
+        table.insert(data.Bannable and poolGodKeys or otherGodKeys, key)
     end
-    table.sort(godKeys)
+    table.sort(poolGodKeys)
+    table.sort(otherGodKeys)
+    local godKeys = {}
+    for _, key in ipairs(poolGodKeys) do table.insert(godKeys, key) end
+    for _, key in ipairs(otherGodKeys) do table.insert(godKeys, key) end
 
-    for _, key in pairs(godKeys) do
-        local data = Gods[key]
-        local godName = data.Name
-        local numBoons = #data.Boons or 0
-        local numTrue = 0
-        local numRunBans = 0
-        for _, boon in ipairs(data.Boons) do
-            if not CurrentBans[boon.Key] then numTrue = numTrue + 1 end
-            if isRunBan(boon.Key) then numRunBans = numRunBans + 1 end
-        end
-        local headerText = godName .. ' ' .. numTrue .. '/' .. numBoons
-
-        local color = GodData[key].Color
-        rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, color[1], color[2], color[3], 0.2)
-        rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, color[1], color[2], color[3], 0.5)
-        rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, color[1], color[2], color[3], 0.7)
-        local headerX = rom.ImGui.GetCursorPosX()
-        local open, notCollapsed = rom.ImGui.CollapsingHeader(headerText .. '###' .. key)
-        rom.ImGui.PopStyleColor(3)
-        if numRunBans > 0 then
-            -- A header label has one color, so draw the run ban count over the header, after the label.
-            -- ImGui puts the label FontSize + 3 * FramePadding.x after the start of the header.
-            local labelX = headerX + rom.ImGui.GetFontSize() + 3 * rom.ImGui.GetStyle().FramePadding.x
-            rom.ImGui.SameLine(labelX + rom.ImGui.CalcTextSize(headerText .. ' '))
-            rom.ImGui.TextColored(0.75, 0, 0, 1, '(' .. numRunBans .. ' Run)')
-        end
-        if open == true then
-            for boon, info in pairs(data.Boons) do
-                local isActive = not CurrentBans[info.Key]
-                if not isActive then rom.ImGui.PushStyleColor(rom.ImGuiCol.Text, 0.75, 0, 0, 1) end
-                local value, checked = rom.ImGui.Checkbox(info.Name, isActive)
-                writeBoonRarity(info)
-                if not isActive then rom.ImGui.PopStyleColor() end
-                if checked then
-                    setBan(info.Key, not value)
-                end
-                if isRunBan(info.Key) then
-                    rom.ImGui.SameLine()
-                    rom.ImGui.TextColored(0.75, 0, 0, 1, '(Run)')
-                    rom.ImGui.SameLine()
-                    local x = rom.ImGui.GetContentRegionAvail()
-                    local width = rom.ImGui.CalcTextSize("Remove") + rom.ImGui.GetFontSize()
-                    rom.ImGui.SetCursorPosX(rom.ImGui.GetCursorPosX() + x - width)
-                    if rom.ImGui.Button("Remove###runBan" .. key .. info.Key, width, 0) then
-                        removeRunBan(info.Key)
-                    end
-                end
-            end
-            rom.ImGui.PushStyleColor(rom.ImGuiCol.Button, color[1], color[2], color[3], 0.2)
-            rom.ImGui.PushStyleColor(rom.ImGuiCol.ButtonHovered, color[1], color[2], color[3], 0.5)
-            rom.ImGui.PushStyleColor(rom.ImGuiCol.ButtonActive, color[1], color[2], color[3], 0.7)
-            local reset = rom.ImGui.Button("Reset " .. godName .. "###reset" .. key)
-            rom.ImGui.PopStyleColor(3)
-            if reset then
-                resetBan(key)
-            end
-        end
+    for _, key in ipairs(poolGodKeys) do
+        drawGod(key)
+    end
+    if #poolGodKeys > 0 and #otherGodKeys > 0 then
+        rom.ImGui.Separator()
+    end
+    for _, key in ipairs(otherGodKeys) do
+        drawGod(key)
     end
     rom.ImGui.Spacing()
     local reset = rom.ImGui.Button("Reset All Bans")
@@ -176,6 +139,7 @@ function drawMenu()
                 rom.ImGui.Indent(indent)
                 local banCount, allowCount = getBanCounts(name)
                 local banned = getBanSet(Save[name])
+                local bannedGods = getGodBanSet(Save[name])
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, 0.09, 0, 0, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, 0.18, 0, 0, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0.33, 0, 0, 1)
@@ -184,6 +148,10 @@ function drawMenu()
                     for _, godKey in pairs(godKeys) do
                         local godColor = GodData[godKey].Color
                         rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].Name)
+                        if Gods[godKey].Bannable and bannedGods[godKey] then
+                            rom.ImGui.SameLine()
+                            rom.ImGui.TextColored(0.75, 0, 0, 1, '(BANNED)')
+                        end
                         for i, boon in pairs(BoonData[godKey]) do
                             if banned[boon.Key] then
                                 local boonName = boon.Name
@@ -290,6 +258,103 @@ function drawProfilesFileError()
     if fix then
         fixProfilesFile()
     end
+end
+
+function drawGod(key)
+    local data = Gods[key]
+    local godName = data.Name
+    local numBoons = #data.Boons or 0
+    local numTrue = 0
+    local numRunBans = 0
+    for _, boon in ipairs(data.Boons) do
+        if not CurrentBans[boon.Key] then numTrue = numTrue + 1 end
+        if isRunBan(boon.Key) then numRunBans = numRunBans + 1 end
+    end
+    local headerText = godName .. ' ' .. numTrue .. '/' .. numBoons
+    local godBanned = data.Bannable and BannedGods[key] == true
+
+    local color = GodData[key].Color
+    if godBanned then
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, 0, 0, 0, 1)
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, 0.12, 0.12, 0.12, 1)
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0.2, 0.2, 0.2, 1)
+    else
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, color[1], color[2], color[3], 0.2)
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, color[1], color[2], color[3], 0.5)
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, color[1], color[2], color[3], 0.7)
+    end
+    local headerX = rom.ImGui.GetCursorPosX()
+    local open, notCollapsed = rom.ImGui.CollapsingHeader(headerText .. '###' .. key)
+    rom.ImGui.PopStyleColor(3)
+    local afterLabelX = headerX + rom.ImGui.GetFontSize() + 3 * rom.ImGui.GetStyle().FramePadding.x
+        + rom.ImGui.CalcTextSize(headerText .. ' ')
+    if numRunBans > 0 then
+        local runText = '(' .. numRunBans .. ' Run)'
+        rom.ImGui.SameLine(afterLabelX)
+        rom.ImGui.TextColored(0.75, 0, 0, 1, runText)
+        afterLabelX = afterLabelX + rom.ImGui.CalcTextSize(runText .. ' ')
+    end
+    if godBanned then
+        rom.ImGui.SameLine(afterLabelX)
+        rom.ImGui.TextColored(0.75, 0, 0, 1, '(BANNED)')
+    end
+    if open == true then
+        if data.Bannable then
+            drawGodBanCheckbox(key, godBanned)
+        end
+        for boon, info in pairs(data.Boons) do
+            local isActive = not CurrentBans[info.Key]
+            if not isActive then rom.ImGui.PushStyleColor(rom.ImGuiCol.Text, 0.75, 0, 0, 1) end
+            local value, checked = rom.ImGui.Checkbox(info.Name, isActive)
+            writeBoonRarity(info)
+            if not isActive then rom.ImGui.PopStyleColor() end
+            if checked then
+                setBan(info.Key, not value)
+            end
+            if isRunBan(info.Key) then
+                rom.ImGui.SameLine()
+                rom.ImGui.TextColored(0.75, 0, 0, 1, '(Run)')
+                rom.ImGui.SameLine()
+                local x = rom.ImGui.GetContentRegionAvail()
+                local width = rom.ImGui.CalcTextSize("Remove") + rom.ImGui.GetFontSize()
+                rom.ImGui.SetCursorPosX(rom.ImGui.GetCursorPosX() + x - width)
+                if rom.ImGui.Button("Remove###runBan" .. key .. info.Key, width, 0) then
+                    removeRunBan(info.Key)
+                end
+            end
+        end
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.Button, color[1], color[2], color[3], 0.2)
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.ButtonHovered, color[1], color[2], color[3], 0.5)
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.ButtonActive, color[1], color[2], color[3], 0.7)
+        local reset = rom.ImGui.Button("Reset " .. godName .. "###reset" .. key)
+        rom.ImGui.PopStyleColor(3)
+        if reset then
+            resetBan(key)
+        end
+    end
+end
+
+local godBanHelp = "Banned gods won't show up during a fresh run.\n\n"
+    .. "Certain situations will not respect this setting:\n"
+    .. "- Mid-run, already have a boon\n"
+    .. "- Fresh save, when story is forcing a god's appearance\n"
+    .. "- Keepsakes that force a god's appearance"
+
+function drawGodBanCheckbox(godKey, godBanned)
+    local value, toggled = rom.ImGui.Checkbox("Ban this god##banGod" .. godKey, godBanned)
+    if toggled then
+        setGodBan(godKey, value)
+    end
+    rom.ImGui.SameLine()
+    rom.ImGui.TextDisabled("(?)")
+    if rom.ImGui.IsItemHovered() then
+        rom.ImGui.BeginTooltip()
+        rom.ImGui.PushTextWrapPos(rom.ImGui.GetFontSize() * 25)
+        rom.ImGui.TextUnformatted(godBanHelp)
+        rom.ImGui.PopTextWrapPos()
+        rom.ImGui.EndTooltip()
+    end
+    rom.ImGui.Separator()
 end
 
 -- No bold font is loaded, so draw the text two times, one pixel apart.

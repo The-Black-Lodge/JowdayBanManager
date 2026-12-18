@@ -14,6 +14,7 @@
 - no longer require user to create a profile
 - button to remove vow/run bans
 - more robust error checking
+- checkbox to ban a god entirely (based on [God Banner](https://github.com/adi1998/GodBanner) by zerp)
 
 ## Changed
 - move profiles to toml
