@@ -30,21 +30,32 @@ local function on_ready()
 
     Gods = {}
     GodData = {}
-    ActiveBoons = {}
     BoonData = {}
-    BoonGods = {}
-    Save = {}
     SaveName = "Name"
     SaveDesc = "My bans"
 
     game.OnAnyLoad {function()
-        processBans()
+        importProfilesFromSave()
+        importCurrentBansFromRun()
     end}
+
+    modutil.mod.Path.Wrap("StartNewRun", function(base, prevRun, args)
+        local run = base(prevRun, args)
+        applyBansToNewRun()
+        return run
+    end)
+
+    modutil.mod.Path.Wrap("BanUnpickedBoonPresentation", function(base, screen, upgradeButton)
+        recordVowBan(upgradeButton.Data.Name)
+        return base(screen, upgradeButton)
+    end)
 end
 
 local function on_reload()
+    import 'storage.lua'
     import 'func.lua'
     import 'imgui.lua'
+    readProfilesFile()
 end
 
 local loader = reload.auto_single()
@@ -62,15 +73,6 @@ end)
 modutil.once_loaded.save(function()
     if config.enabled == false then return end
 
-    processBans()
-
-    local namespace = _PLUGIN.guid
-    if modutil.mod.Mod.Data[namespace] == nil then
-        modutil.mod.Mod.Data[namespace] = {}
-    end
-
-    Save = modutil.mod.Mod.Data[namespace]
-    
-    -- Validate all saved profiles for compatibility issues
-    validateAllSavedProfiles()
+    importProfilesFromSave()
+    importCurrentBansFromRun()
 end)

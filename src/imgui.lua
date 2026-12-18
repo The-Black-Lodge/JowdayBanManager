@@ -3,7 +3,6 @@
 
 rom.gui.add_imgui(function()
     if rom.ImGui.Begin("BanManager") then
-        processBans()
         drawMenu()
         rom.ImGui.End()
     end
@@ -11,7 +10,6 @@ end)
 
 rom.gui.add_to_menu_bar(function()
     if rom.ImGui.BeginMenu("Configure") then
-        processBans()
         drawMenu()
         rom.ImGui.EndMenu()
     end
@@ -19,6 +17,48 @@ end)
 
 function drawMenu()
     refreshDisplayNamesIfLanguageChanged()
+
+    if ProfilesFileUnreadable then
+        drawProfilesFileError()
+        return
+    end
+
+    local profileLoaded = LoadedProfile ~= nil and Save[LoadedProfile] ~= nil
+    local label = "Profile: " .. (profileLoaded and LoadedProfile or "none")
+    local buttons = {}
+    if profileLoaded then
+        table.insert(buttons, { Text = "Unload", Action = unloadProfile })
+        if loadedProfileChanged() then
+            table.insert(buttons, { Text = "Save Changes?", Action = updateLoadedProfile })
+        end
+    else
+        table.insert(buttons, { Text = "Save?", Action = saveDefaultProfile })
+    end
+
+    local style = rom.ImGui.GetStyle()
+    local labelX = rom.ImGui.GetCursorPosX() + rom.ImGui.GetContentRegionAvail() - rom.ImGui.CalcTextSize(label) - 1
+    local buttonsWidth = 0
+    for _, button in ipairs(buttons) do
+        buttonsWidth = buttonsWidth + rom.ImGui.CalcTextSize(button.Text) + 2 * style.FramePadding.x + style.ItemSpacing.x
+    end
+    rom.ImGui.SetCursorPosX(labelX - buttonsWidth)
+    local clicked = nil
+    for _, button in ipairs(buttons) do
+        if rom.ImGui.Button(button.Text .. "##profileLine") then
+            clicked = button.Action
+        end
+        rom.ImGui.SameLine()
+    end
+    boldText(label, labelX)
+    if clicked ~= nil then
+        clicked()
+    end
+
+    local loadOnRunStart, toggled = rom.ImGui.Checkbox("Load this ban list when starting a run", config.LoadOnRunStart ~= false)
+    if toggled then
+        config.LoadOnRunStart = loadOnRunStart
+    end
+    rom.ImGui.Spacing()
 
     local godKeys = {}
     for key, _ in pairs(Gods) do
@@ -31,8 +71,10 @@ function drawMenu()
         local godName = data.Name
         local numBoons = #data.Boons or 0
         local numTrue = 0
-        for _, value in pairs(ActiveBoons[key]) do
-            if value == true then numTrue = numTrue + 1 end
+        local numRunBans = 0
+        for _, boon in ipairs(data.Boons) do
+            if not CurrentBans[boon.Key] then numTrue = numTrue + 1 end
+            if isRunBan(boon.Key) then numRunBans = numRunBans + 1 end
         end
         local headerText = godName .. ' ' .. numTrue .. '/' .. numBoons
 
@@ -40,22 +82,36 @@ function drawMenu()
         rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, color[1], color[2], color[3], 0.2)
         rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, color[1], color[2], color[3], 0.5)
         rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, color[1], color[2], color[3], 0.7)
+        local headerX = rom.ImGui.GetCursorPosX()
         local open, notCollapsed = rom.ImGui.CollapsingHeader(headerText .. '###' .. key)
         rom.ImGui.PopStyleColor(3)
+        if numRunBans > 0 then
+            -- A header label has one color, so draw the run ban count over the header, after the label.
+            -- ImGui puts the label FontSize + 3 * FramePadding.x after the start of the header.
+            local labelX = headerX + rom.ImGui.GetFontSize() + 3 * rom.ImGui.GetStyle().FramePadding.x
+            rom.ImGui.SameLine(labelX + rom.ImGui.CalcTextSize(headerText .. ' '))
+            rom.ImGui.TextColored(0.75, 0, 0, 1, '(' .. numRunBans .. ' Run)')
+        end
         if open == true then
             for boon, info in pairs(data.Boons) do
-                local isActive = ActiveBoons[key][info.Key]
+                local isActive = not CurrentBans[info.Key]
                 if not isActive then rom.ImGui.PushStyleColor(rom.ImGuiCol.Text, 0.75, 0, 0, 1) end
                 local value, checked = rom.ImGui.Checkbox(info.Name, isActive)
                 writeBoonRarity(info)
                 if not isActive then rom.ImGui.PopStyleColor() end
                 if checked then
-                    if value == true then
-                        game.CurrentRun.BannedTraits[info.Key] = nil
-                    else
-                        game.CurrentRun.BannedTraits[info.Key] = true
+                    setBan(info.Key, not value)
+                end
+                if isRunBan(info.Key) then
+                    rom.ImGui.SameLine()
+                    rom.ImGui.TextColored(0.75, 0, 0, 1, '(Run)')
+                    rom.ImGui.SameLine()
+                    local x = rom.ImGui.GetContentRegionAvail()
+                    local width = rom.ImGui.CalcTextSize("Remove") + rom.ImGui.GetFontSize()
+                    rom.ImGui.SetCursorPosX(rom.ImGui.GetCursorPosX() + x - width)
+                    if rom.ImGui.Button("Remove###runBan" .. key .. info.Key, width, 0) then
+                        removeRunBan(info.Key)
                     end
-                    ActiveBoons[key][info.Key] = value
                 end
             end
             rom.ImGui.PushStyleColor(rom.ImGuiCol.Button, color[1], color[2], color[3], 0.2)
@@ -72,6 +128,12 @@ function drawMenu()
     local reset = rom.ImGui.Button("Reset All Bans")
     if reset then
         resetAllBans()
+    end
+    if hasRunBans() then
+        rom.ImGui.SameLine()
+        if rom.ImGui.Button("Remove Run Bans") then
+            removeAllRunBans()
+        end
     end
 
     rom.ImGui.Spacing()
@@ -112,8 +174,8 @@ function drawMenu()
             if rom.ImGui.CollapsingHeader(tostring(name)) then
                 rom.ImGui.TextWrapped(Save[name].Description)
                 rom.ImGui.Indent(indent)
-                local banCount, allowCount = getBanCounts(tostring(name), godKeys)
-                local boonList = Save[name].ActiveBoons
+                local banCount, allowCount = getBanCounts(name)
+                local banned = getBanSet(Save[name])
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, 0.09, 0, 0, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, 0.18, 0, 0, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0.33, 0, 0, 1)
@@ -122,9 +184,8 @@ function drawMenu()
                     for _, godKey in pairs(godKeys) do
                         local godColor = GodData[godKey].Color
                         rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].Name)
-                        local godBoons = boonList[godKey] or {}
                         for i, boon in pairs(BoonData[godKey]) do
-                            if godBoons[boon.Key] == false then
+                            if banned[boon.Key] then
                                 local boonName = boon.Name
                                 rom.ImGui.BulletText(boonName)
                                 writeBoonRarity(BoonData[boon.Key])
@@ -143,9 +204,8 @@ function drawMenu()
                     for _, godKey in pairs(godKeys) do
                         local godColor = GodData[godKey].Color
                         rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].Name)
-                        local godBoons = boonList[godKey] or {}
                         for i, boon in pairs(BoonData[godKey]) do
-                            if godBoons[boon.Key] == true then
+                            if not banned[boon.Key] then
                                 local boonName = boon.Name
                                 rom.ImGui.BulletText(boonName)
                                 writeBoonRarity(BoonData[boon.Key])
@@ -186,6 +246,58 @@ function drawMenu()
             rom.ImGui.Text("No saved profiles. Try creating one!")
         end
     end
+end
+
+function drawProfilesFileError()
+    local style = rom.ImGui.GetStyle()
+    local lines = {
+        "Can't read config!",
+        "Click Fix to make a backup and create a fresh config file.",
+    }
+
+    -- A child window needs a height, so measure the wrapped text.
+    local wrapWidth = rom.ImGui.GetContentRegionAvail() - 2 * style.WindowPadding.x
+    local height = 2 * style.WindowPadding.y + rom.ImGui.GetFrameHeight() + #lines * style.ItemSpacing.y + 2
+    for _, text in ipairs(lines) do
+        local _, textHeight = rom.ImGui.CalcTextSize(text, false, wrapWidth)
+        height = height + textHeight
+    end
+
+    rom.ImGui.PushStyleColor(rom.ImGuiCol.ChildBg, 0.3, 0, 0, 1)
+    rom.ImGui.PushStyleColor(rom.ImGuiCol.Border, 0.6, 0, 0, 1)
+    rom.ImGui.BeginChild("##profilesFileError", 0, height, true, rom.ImGuiWindowFlags.NoScrollbar)
+    for _, text in ipairs(lines) do
+        rom.ImGui.TextWrapped(text)
+    end
+    local fixWidth = rom.ImGui.CalcTextSize("Fix") + 2 * style.FramePadding.x
+    rom.ImGui.SetCursorPosX(rom.ImGui.GetCursorPosX() + rom.ImGui.GetContentRegionAvail() - fixWidth)
+    local fix = rom.ImGui.Button("Fix##profilesFileError")
+    rom.ImGui.EndChild()
+    rom.ImGui.PopStyleColor(2)
+
+    if rom.ImGui.CollapsingHeader("Error details##profilesFileError") then
+        rom.ImGui.Text("Your config is here:")
+        rom.ImGui.TextWrapped(ProfilesFilePath)
+        if rom.ImGui.Button("Copy Path##profilesFileError") then
+            rom.ImGui.SetClipboardText(ProfilesFolder)
+        end
+        rom.ImGui.Spacing()
+        rom.ImGui.Spacing()
+        boldText("Errors", rom.ImGui.GetCursorPosX())
+        rom.ImGui.TextWrapped(ProfilesFileError or "Unknown error.")
+    end
+
+    if fix then
+        fixProfilesFile()
+    end
+end
+
+-- No bold font is loaded, so draw the text two times, one pixel apart.
+function boldText(text, x)
+    rom.ImGui.SetCursorPosX(x)
+    rom.ImGui.Text(text)
+    rom.ImGui.SameLine(x + 1)
+    rom.ImGui.Text(text)
 end
 
 function writeBoonRarity(info)

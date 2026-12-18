@@ -1,122 +1,6 @@
 ---@meta _
 ---@diagnostic disable
 
-function reconcileSavedData(savedActiveBoons)
-    local reconciledData = {}
-    local changes = {
-        missingBoons = {},
-        newBoons = {},
-        missingGods = {},
-        newGods = {}
-    }
-    
-    -- Process each god in the current ActiveBoons structure
-    for currentGodName, currentBoons in pairs(ActiveBoons) do
-        reconciledData[currentGodName] = {}
-        
-        -- Check if this god exists in saved data
-        local savedBoons = savedActiveBoons[currentGodName]
-        if not savedBoons then
-            -- New god not in saved data - default all boons to active (not banned)
-            table.insert(changes.newGods, currentGodName)
-            for boonKey, _ in pairs(currentBoons) do
-                reconciledData[currentGodName][boonKey] = true
-            end
-        else
-            -- God exists in saved data - reconcile boons
-            for boonKey, _ in pairs(currentBoons) do
-                if savedBoons[boonKey] ~= nil then
-                    -- Boon exists in both - use saved value
-                    reconciledData[currentGodName][boonKey] = savedBoons[boonKey]
-                else
-                    -- New boon not in saved data - default to active (not banned)
-                    reconciledData[currentGodName][boonKey] = true
-                    table.insert(changes.newBoons, boonKey)
-                end
-            end
-            
-            -- Check for boons that exist in saved data but not in current data
-            for savedBoonKey, _ in pairs(savedBoons) do
-                if currentBoons[savedBoonKey] == nil then
-                    -- Boon no longer exists - log it but don't include in reconciled data
-                    table.insert(changes.missingBoons, savedBoonKey)
-                end
-            end
-        end
-    end
-    
-    -- Check for gods that exist in saved data but not in current data
-    for savedGodName, _ in pairs(savedActiveBoons) do
-        if ActiveBoons[savedGodName] == nil then
-            table.insert(changes.missingGods, savedGodName)
-        end
-    end
-    
-    return reconciledData, changes
-end
-
-function logReconciliationChanges(changes, profileName)
-    if #changes.missingBoons > 0 or #changes.newBoons > 0 or #changes.missingGods > 0 or #changes.newGods > 0 then
-        print("BanManager: Reconciled profile '" .. profileName .. "'")
-        
-        if #changes.missingBoons > 0 then
-            print("  - Removed " .. #changes.missingBoons .. " boons that no longer exist:")
-            for _, boon in ipairs(changes.missingBoons) do
-                print("    * " .. boon)
-            end
-        end
-        
-        if #changes.newBoons > 0 then
-            print("  - Added " .. #changes.newBoons .. " new boons (defaulted to active):")
-            for _, boon in ipairs(changes.newBoons) do
-                print("    * " .. boon)
-            end
-        end
-        
-        if #changes.missingGods > 0 then
-            print("  - Removed " .. #changes.missingGods .. " gods that no longer exist:")
-            for _, god in ipairs(changes.missingGods) do
-                print("    * " .. god)
-            end
-        end
-        
-        if #changes.newGods > 0 then
-            print("  - Added " .. #changes.newGods .. " new gods (defaulted to active):")
-            for _, god in ipairs(changes.newGods) do
-                print("    * " .. god)
-            end
-        end
-    end
-end
-
-function validateAllSavedProfiles()
-    if Save == nil then return end
-    
-    local totalChanges = 0
-    local profilesWithChanges = {}
-    
-    for profileName, profileData in pairs(Save) do
-        migrateProfileGodKeys(profileData)
-        if profileData.ActiveBoons then
-            local _, changes = reconcileSavedData(profileData.ActiveBoons)
-            local hasChanges = #changes.missingBoons > 0 or #changes.newBoons > 0 or #changes.missingGods > 0 or #changes.newGods > 0
-            
-            if hasChanges then
-                totalChanges = totalChanges + 1
-                table.insert(profilesWithChanges, profileName)
-            end
-        end
-    end
-    
-    if totalChanges > 0 then
-        print("BanManager: Found " .. totalChanges .. " saved profile(s) that need reconciliation:")
-        for _, profileName in ipairs(profilesWithChanges) do
-            print("  - " .. profileName)
-        end
-        print("BanManager: Profiles will be automatically reconciled when loaded.")
-    end
-end
-
 local function addBoon(godKey, boonKey, color)
     local boon = { Key = boonKey, Color = color, Name = game.GetDisplayName({ Text = boonKey }) }
     local trait = game.TraitData[boonKey]
@@ -130,11 +14,8 @@ local function addBoon(godKey, boonKey, color)
         end
     end
 
-    ActiveBoons[godKey][boonKey] = true
     BoonData[boonKey] = boon
     table.insert(BoonData[godKey], boon)
-    BoonGods[boonKey] = BoonGods[boonKey] or {}
-    table.insert(BoonGods[boonKey], godKey)
     return boon
 end
 
@@ -142,7 +23,6 @@ local function addGod(godKey, nameTextId, boonLists)
     local color = getColor(godKey)
     GodData[godKey] = { Color = color }
     BoonData[godKey] = {}
-    ActiveBoons[godKey] = {}
     local boons = {}
     for _, list in ipairs(boonLists) do
         for _, boonKey in pairs(list) do
@@ -187,106 +67,151 @@ function populateBoons()
     NamesLanguage = game.GetLanguage({})
 end
 
-function migrateProfileGodKeys(profile)
-    if profile == nil or profile.ActiveBoons == nil or next(Gods) == nil then return end
-
-    local saved = profile.ActiveBoons
-    local migrated = {}
-    local moved = false
-    local function merge(godKey, boonKey, active)
-        migrated[godKey] = migrated[godKey] or {}
-        if migrated[godKey][boonKey] == nil or active == false then
-            migrated[godKey][boonKey] = active
-        end
-    end
-
-    for godKey, boons in pairs(saved) do
-        if Gods[godKey] ~= nil then
-            for boonKey, active in pairs(boons) do
-                merge(godKey, boonKey, active)
-            end
-        else
-            for boonKey, active in pairs(boons) do
-                local owners = BoonGods[boonKey]
-                if owners ~= nil then
-                    moved = true
-                    for _, owner in ipairs(owners) do
-                        merge(owner, boonKey, active)
-                    end
-                else
-                    merge(godKey, boonKey, active)
-                end
-            end
-        end
-    end
-
-    if moved then
-        profile.ActiveBoons = migrated
-    end
+-- A boon can be in the ban list and also banned by the Vow of Forsaking. The run keeps the keys that the vow
+-- banned while this mod was on, so that removing the boon from the list does not also remove the vow ban.
+local function runVowBans()
+    return game.CurrentRun.BanManagerVowBans
 end
 
-function processBans()
-    for godName, boons in pairs(ActiveBoons) do
-        for boon, active in pairs(boons) do
-            if game.CurrentRun.BannedTraits[boon] then
-                ActiveBoons[godName][boon] = false
-            end
-        end
-    end
+function recordVowBan(key)
+    game.CurrentRun.BanManagerVowBans = game.CurrentRun.BanManagerVowBans or {}
+    game.CurrentRun.BanManagerVowBans[key] = true
 end
 
-function resetBan(godName)
-    for key, _ in pairs(ActiveBoons[godName]) do
+-- A ban in the current run that does not come from the ban list: from the Vow of Forsaking (also while this mod
+-- was off) or from an earlier ban list. The game does not record why a boon is banned.
+function isRunBan(key)
+    if game.CurrentHubRoom ~= nil or game.CurrentRun == nil then return false end
+    if game.CurrentRun.BannedTraits[key] ~= true then return false end
+    local vows = runVowBans()
+    return not CurrentBans[key] or (vows ~= nil and vows[key] == true)
+end
+
+local function removeListBanFromRun(key)
+    local vows = runVowBans()
+    if vows == nil or not vows[key] then
         game.CurrentRun.BannedTraits[key] = nil
-        ActiveBoons[godName][key] = true
+    end
+end
+
+function setBan(key, banned)
+    if banned then
+        if isRunBan(key) then recordVowBan(key) end
+        CurrentBans[key] = true
+        game.CurrentRun.BannedTraits[key] = true
+    else
+        CurrentBans[key] = nil
+        removeListBanFromRun(key)
+    end
+    writeProfilesFile()
+end
+
+function resetBan(godKey)
+    for _, boon in ipairs(Gods[godKey].Boons) do
+        if CurrentBans[boon.Key] then
+            CurrentBans[boon.Key] = nil
+            removeListBanFromRun(boon.Key)
+        end
+    end
+    writeProfilesFile()
+end
+
+local function removeListBansFromRun()
+    for key in pairs(CurrentBans) do
+        removeListBanFromRun(key)
     end
 end
 
 function resetAllBans()
-    game.CurrentRun.BannedTraits = {}
-    for godName, vals in pairs(ActiveBoons) do
-        for key, _ in pairs(vals) do
-            ActiveBoons[godName][key] = true
+    removeListBansFromRun()
+    CurrentBans = {}
+    writeProfilesFile()
+end
+
+function removeRunBan(key)
+    local vows = runVowBans()
+    if vows ~= nil then vows[key] = nil end
+    if not CurrentBans[key] then
+        game.CurrentRun.BannedTraits[key] = nil
+    end
+end
+
+function hasRunBans()
+    if game.CurrentRun == nil then return false end
+    for key in pairs(game.CurrentRun.BannedTraits) do
+        if isRunBan(key) then return true end
+    end
+    return false
+end
+
+function removeAllRunBans()
+    for key in pairs(game.CurrentRun.BannedTraits) do
+        if isRunBan(key) then
+            removeRunBan(key)
         end
     end
 end
 
-function saveLoadout(name, description)
-    local save = {
-        Description = description or "",
-        ActiveBoons = game.DeepCopyTable(ActiveBoons)
-    }
+function applyBansToNewRun()
+    if config.LoadOnRunStart == false then return end
+    for key in pairs(CurrentBans) do
+        game.CurrentRun.BannedTraits[key] = true
+    end
+end
 
-    Save[tostring(name)] = save
-    game.SaveCheckpoint({ DevSaveName = game.CreateDevSaveName(game.CurrentRun) })
+function isKnownBoon(key)
+    local boon = BoonData[key]
+    return boon ~= nil and boon.Key == key
+end
+
+function getBanSet(profile)
+    local banned = {}
+    for _, key in ipairs(profile.Banned) do
+        banned[key] = true
+    end
+    return banned
+end
+
+function saveLoadout(name, description)
+    name = tostring(name)
+    Save[name] = { Description = description or "", Banned = sortedKeys(CurrentBans) }
+    LoadedProfile = name
+    writeProfilesFile()
 
     SaveName = "Name"
     SaveDesc = "My bans"
 end
 
-function loadLoadout(name)
-    migrateProfileGodKeys(Save[name])
+function updateLoadedProfile()
+    Save[LoadedProfile].Banned = sortedKeys(CurrentBans)
+    writeProfilesFile()
+end
 
-    -- Reconcile saved data with current boon structure
-    local reconciledData, changes = reconcileSavedData(Save[name].ActiveBoons)
-    
-    -- Log any changes that were made during reconciliation
-    logReconciliationChanges(changes, name)
-    
-    -- Use reconciled data instead of raw saved data
-    ActiveBoons = reconciledData
-    
-    -- Apply bans to the game
-    game.CurrentRun.BannedTraits = {}
-    for godName, vals in pairs(ActiveBoons) do
-        for key, active in pairs(vals) do
-            if active == false then
-                game.CurrentRun.BannedTraits[key] = true
-            end
-        end
+function unloadProfile()
+    LoadedProfile = nil
+    writeProfilesFile()
+end
+
+function saveDefaultProfile()
+    local name = "default"
+    local number = 0
+    while Save[name] ~= nil do
+        number = number + 1
+        name = "default" .. number
     end
+    Save[name] = { Description = "", Banned = sortedKeys(CurrentBans) }
+    LoadedProfile = name
+    writeProfilesFile()
+end
 
-    game.SaveCheckpoint({ DevSaveName = game.CreateDevSaveName(game.CurrentRun) })
+function loadLoadout(name)
+    removeListBansFromRun()
+    CurrentBans = getBanSet(Save[name])
+    for key in pairs(CurrentBans) do
+        game.CurrentRun.BannedTraits[key] = true
+    end
+    LoadedProfile = name
+    writeProfilesFile()
 
     SaveName = name
     SaveDesc = Save[name].Description
@@ -294,31 +219,32 @@ end
 
 function deleteLoadout(name)
     Save[name] = nil
-    game.SaveCheckpoint({ DevSaveName = game.CreateDevSaveName(game.CurrentRun) })
+    if LoadedProfile == name then LoadedProfile = nil end
+    writeProfilesFile()
 end
 
-function getBanCounts(name, godKeys)
-    migrateProfileGodKeys(Save[name])
-    local boonList = Save[name].ActiveBoons
+function loadedProfileChanged()
+    local profile = Save[LoadedProfile]
+    local banned = getBanSet(profile)
+    for key in pairs(CurrentBans) do
+        if not banned[key] then return true end
+    end
+    for key in pairs(banned) do
+        if not CurrentBans[key] then return true end
+    end
+    return false
+end
+
+function getBanCounts(name)
+    local banned = getBanSet(Save[name])
     local banCount = 0
     local allowCount = 0
-    local seenDuoAllow = {}
-    local seenDuoBan = {}
-    for k, v in pairs(BoonData) do
-        if v.Duo then
-            seenDuoAllow[k] = false
-            seenDuoBan[k] = false
-        end
-    end
-    for _, godKey in pairs(godKeys) do
-        for boon, active in pairs(boonList[godKey] or {}) do
-            if active == true and (seenDuoAllow[boon] == nil or seenDuoAllow[boon] == false) then
-                allowCount = allowCount + 1
-                seenDuoAllow[boon] = true
-            end
-            if active == false and (seenDuoBan[boon] == nil or seenDuoBan[boon] == false) then
+    for key, boon in pairs(BoonData) do
+        if boon.Key == key then
+            if banned[key] then
                 banCount = banCount + 1
-                seenDuoBan[boon] = true
+            else
+                allowCount = allowCount + 1
             end
         end
     end

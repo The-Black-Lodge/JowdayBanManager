@@ -3,11 +3,20 @@
 ## [Unreleased]
 
 ## Fixed
+- no longer modifies the user's save, preventing softlocks
 - use internal names for keys instead
 - older profiles (ex. pre-athena/dio) should no longer cause a crash
+- properly differentiate forsaking bans vs. mod bans
 
 ## Added
 - localization should work now
+- checkbox to apply current ban list on run start
+- no longer require user to create a profile
+- button to remove vow/run bans
+- more robust error checking
+
+## Changed
+- move profiles to toml
 
 ## [0.2.1] - 2025-11-28
 
