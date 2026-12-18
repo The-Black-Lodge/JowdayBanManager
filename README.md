@@ -25,5 +25,5 @@ Give your profile a name and optional description, and save! This can also be us
 
 ### Loading a profile
 Open your profile in the "Saved Profiles" section: \
-![loading](https://github.com/The-Black-Lodge/JowdayBanManager/assets/7319207/65e4b24b-84b5-4560-b13b-741ccf497229) \
+<img width="308" height="527" alt="image" src="https://github.com/user-attachments/assets/cc89c308-fd54-4a49-9751-a2247d9481c1" /> \
 From here, you can load your profile into your current run, or delete it.
