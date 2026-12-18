@@ -25,6 +25,18 @@ reload = mods['SGG_Modding-ReLoad']
 config = chalk.auto()
 public.config = config
 
+-- The NPCs whose offers come from a choice function in EventLogic.lua. Their Traits list is the same as the
+-- UpgradeOptions in PresetEventArgs.<Name>Choices, which the choice function picks from.
+-- Defined here, not in func.lua, because on_ready runs before on_reload imports func.lua.
+NpcChoiceFunctions = {
+    NPC_Arachne = "ArachneCostumeChoice",
+    NPC_Circe = "CirceBlessingChoice",
+    NPC_Echo = "EchoChoice",
+    NPC_Icarus = "IcarusBenefitChoice",
+    NPC_Medea = "MedeaCurseChoice",
+    NPC_Narcissus = "NarcissusBenefitChoice",
+}
+
 local function on_ready()
     if config.enabled == false then return end
 
@@ -78,6 +90,19 @@ local function on_ready()
         return removeBannedGods(base(excludeLootNames), AllowEmptyGodList == true)
     end)
 
+    for _, functionName in pairs(NpcChoiceFunctions) do
+        modutil.mod.Path.Wrap(functionName, function(base, source, args, screen)
+            return base(source, removeBannedNpcOptions(source, args), screen)
+        end)
+    end
+
+    modutil.mod.Path.Wrap("SetTransformingTraitsOnLoot", function(base, lootData, upgradeChoiceData)
+        local lifted = liftChaosCurseBansIfAllBanned(upgradeChoiceData)
+        local result = base(lootData, upgradeChoiceData)
+        restoreChaosCurseBans(lifted)
+        return result
+    end)
+
     modutil.mod.Path.Wrap("BanUnpickedBoonPresentation", function(base, screen, upgradeButton)
         recordVowBan(upgradeButton.Data.Name)
         return base(screen, upgradeButton)
@@ -89,6 +114,7 @@ local function on_reload()
     import 'func.lua'
     import 'imgui.lua'
     readProfilesFile()
+    readUiFile()
 end
 
 local loader = reload.auto_single()

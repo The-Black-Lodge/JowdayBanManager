@@ -236,3 +236,30 @@ function importCurrentBansFromRun()
     end
     writeProfilesFile()
 end
+
+-- Which menu headers are open. A separate file, because each write of the profiles file replaces its backup,
+-- and a header click must not do that. If this file cannot be read, the headers start in their default state.
+local uiFile = rom.path.combine(dataFolder, _PLUGIN.guid .. "-ui.toml")
+
+function readUiFile()
+    OpenHeaders = {}
+    if not rom.path.exists(uiFile) then return end
+    local data, err = decode(uiFile)
+    if data == nil then
+        print("BanManager: cannot read " .. uiFile .. ", headers start in their default state: " .. tostring(err))
+        return
+    end
+    for id, open in pairs(data.OpenHeaders or {}) do
+        if type(open) == "boolean" then
+            OpenHeaders[tostring(id)] = open
+        end
+    end
+end
+
+function writeUiFile()
+    rom.path.create_directory(dataFolder)
+    local ok, err = pcall(rom.toml.encodeToFile, { OpenHeaders = OpenHeaders }, { file = uiFile, overwrite = true })
+    if not ok then
+        print("BanManager: cannot write " .. uiFile .. ": " .. tostring(err))
+    end
+end

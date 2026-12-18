@@ -1,8 +1,15 @@
 ---@meta _
 ---@diagnostic disable
 
+local function displayName(textId)
+    local name = game.GetDisplayName({ Text = textId }) or textId
+    name = name:gsub("{[#!][^}]*}", ""):gsub("%s+", " ")
+    return name
+end
+
+
 local function addBoon(godKey, boonKey, color)
-    local boon = { Key = boonKey, Color = color, Name = game.GetDisplayName({ Text = boonKey }) }
+    local boon = { Key = boonKey, Color = color, Name = displayName(boonKey) }
     local trait = game.TraitData[boonKey]
     if trait ~= nil then
         if trait.IsDuoBoon then
@@ -19,19 +26,49 @@ local function addBoon(godKey, boonKey, color)
     return boon
 end
 
-local function addGod(godKey, nameTextId, boonLists)
+
+function setGodNames(god)
+    if god.FixedName ~= nil then
+        god.Name = god.FixedName
+        god.ProfileName = displayName(god.NameTextId) .. " " .. god.FixedName
+    else
+        god.Name = displayName(god.NameTextId)
+        god.ProfileName = god.Name
+    end
+end
+
+local function addGod(godKey, nameTextId, boonLists, args)
+    args = args or {}
     local color = getColor(godKey)
     GodData[godKey] = { Color = color }
     BoonData[godKey] = {}
+    local curses = {}
+    for _, key in ipairs(args.Curses or {}) do curses[key] = true end
     local boons = {}
     for _, list in ipairs(boonLists) do
         for _, boonKey in pairs(list) do
-            table.insert(boons, addBoon(godKey, boonKey, color))
+            local boon = addBoon(godKey, boonKey, color)
+            if args.NoRarityMarks then
+                boon.Duo, boon.Legendary, boon.Elemental = nil, nil, nil
+            end
+            boon.Curse = curses[boonKey]
+            boon.Base = args.Base and args.Base[boonKey]
+            table.insert(boons, boon)
         end
     end
     local lootData = game.LootData[godKey]
     local bannable = lootData ~= nil and lootData.GodLoot == true and not lootData.DebugOnly
-    Gods[godKey] = { Name = game.GetDisplayName({ Text = nameTextId }), NameTextId = nameTextId, Boons = boons, Bannable = bannable }
+    local god = {
+        NameTextId = nameTextId,
+        Boons = boons,
+        Bannable = bannable,
+        Group = args.Group or (bannable and "pool" or "other"),
+        Npc = args.Npc,
+        FixedName = args.Name,
+        DefaultOpen = args.DefaultOpen,
+    }
+    setGodNames(god)
+    Gods[godKey] = god
 end
 
 function refreshDisplayNamesIfLanguageChanged()
@@ -39,11 +76,70 @@ function refreshDisplayNamesIfLanguageChanged()
     if language == NamesLanguage then return end
     NamesLanguage = language
     for _, god in pairs(Gods) do
-        god.Name = game.GetDisplayName({ Text = god.NameTextId })
+        setGodNames(god)
         for _, boon in ipairs(god.Boons) do
-            boon.Name = game.GetDisplayName({ Text = boon.Key })
+            boon.Name = displayName(boon.Key)
         end
     end
+end
+
+local hammerWeapons = {
+    { Prefix = "Staff", Weapon = "WeaponStaffSwing" },
+    { Prefix = "Dagger", Weapon = "WeaponDagger" },
+    { Prefix = "Axe", Weapon = "WeaponAxe" },
+    { Prefix = "Torch", Weapon = "WeaponTorch" },
+    { Prefix = "Lob", Weapon = "WeaponLob" },
+    { Prefix = "Suit", Weapon = "WeaponSuit" },
+}
+
+local function addHammers()
+    local hammerLoot = game.LootData.WeaponUpgrade
+    if hammerLoot == nil or hammerLoot.Traits == nil then return end
+    local lists = {}
+    local other = {}
+    for _, traitName in ipairs(hammerLoot.Traits) do
+        local found = false
+        for _, weapon in ipairs(hammerWeapons) do
+            if traitName:sub(1, #weapon.Prefix) == weapon.Prefix then
+                lists[weapon.Weapon] = lists[weapon.Weapon] or {}
+                table.insert(lists[weapon.Weapon], traitName)
+                found = true
+                break
+            end
+        end
+        if not found then table.insert(other, traitName) end
+    end
+    for _, weapon in ipairs(hammerWeapons) do
+        if lists[weapon.Weapon] ~= nil then
+            addGod('WeaponUpgrade_' .. weapon.Weapon, weapon.Weapon, { lists[weapon.Weapon] },
+                { Group = "hammer", NoRarityMarks = true })
+        end
+    end
+    if #other > 0 then
+        addGod('WeaponUpgrade', 'WeaponUpgrade', { other }, { Group = "hammer", NoRarityMarks = true })
+    end
+end
+
+function baseChaosTraitsFirst(traitNames)
+    local base, legacy, baseSet = {}, {}, {}
+    for _, traitName in ipairs(traitNames) do
+        local traitData = game.TraitData[traitName]
+        local inherits = traitData ~= nil and traitData.InheritFrom or {}
+        local isLegacy = false
+        for _, parent in ipairs(inherits) do
+            if parent == "ChaosLegacyTrait" then isLegacy = true end
+        end
+        if isLegacy then
+            table.insert(legacy, traitName)
+        else
+            table.insert(base, traitName)
+            baseSet[traitName] = true
+        end
+    end
+    for _, traitName in ipairs(legacy) do
+        table.insert(base, traitName)
+    end
+    return base, baseSet
 end
 
 function populateBoons()
@@ -63,6 +159,26 @@ function populateBoons()
     addGod('HadesUpgrade', 'NPC_Hades_01', { game.UnitSetData.NPC_Hades.NPC_Hades_Field_01.Traits })
     addGod('AthenaUpgrade', 'NPC_Athena_01', { game.UnitSetData.NPC_Athena.NPC_Athena_01.Traits })
     addGod('DionysusUpgrade', 'NPC_Dionysus_01', { game.UnitSetData.NPC_Dionysus.NPC_Dionysus_01.Traits })
+
+    for setName in pairs(NpcChoiceFunctions) do
+        local unitSet = game.UnitSetData[setName]
+        local npc = unitSet and unitSet[setName .. '_01']
+        if npc ~= nil and npc.Traits ~= nil then
+            addGod(setName, setName .. '_01', { npc.Traits }, { Npc = true, NoRarityMarks = true })
+        end
+    end
+
+    local chaos = game.LootData.TrialUpgrade
+    if chaos ~= nil and chaos.PermanentTraits ~= nil and chaos.TemporaryTraits ~= nil then
+        local boons, baseBoons = baseChaosTraitsFirst(chaos.PermanentTraits)
+        local curses, baseCurses = baseChaosTraitsFirst(chaos.TemporaryTraits)
+        addGod('TrialUpgrade_Boons', 'NPC_Chaos_01', { boons },
+            { Group = "chaos", Name = "Boons", DefaultOpen = true, NoRarityMarks = true, Base = baseBoons })
+        addGod('TrialUpgrade_Curses', 'NPC_Chaos_01', { curses },
+            { Group = "chaos", Name = "Curses", DefaultOpen = true, NoRarityMarks = true, Curses = curses, Base = baseCurses })
+    end
+
+    addHammers()
 
     NamesLanguage = game.GetLanguage({})
 end
@@ -160,6 +276,102 @@ function removeBannedGods(lootNames, allowEmpty)
     end
     if next(output) == nil and not allowEmpty then return lootNames end
     return output
+end
+
+function removeBannedNpcOptions(source, args)
+    local run = game.CurrentRun
+    if args == nil or args.UpgradeOptions == nil or run == nil or run.BannedTraits == nil then return args end
+
+    local kept = {}
+    local removed = false
+    local anyOfferable = false
+    for _, option in ipairs(args.UpgradeOptions) do
+        if run.BannedTraits[option.ItemName] then
+            removed = true
+        else
+            table.insert(kept, option)
+            if option.GameStateRequirements == nil or game.IsGameStateEligible(source, option.GameStateRequirements) then
+                anyOfferable = true
+            end
+        end
+    end
+    if not removed or not anyOfferable then return args end
+
+    local copy = game.ShallowCopyTable(args)
+    copy.UpgradeOptions = kept
+    return copy
+end
+
+function liftChaosCurseBansIfAllBanned(upgradeChoiceData)
+    local run = game.CurrentRun
+    local curses = upgradeChoiceData and upgradeChoiceData.TemporaryTraits
+    if run == nil or run.BannedTraits == nil or curses == nil then return nil end
+    if next(game.GetEligibleTransformingTrait(curses)) ~= nil then return nil end
+
+    local lifted = {}
+    for _, traitName in pairs(curses) do
+        if run.BannedTraits[traitName] then
+            run.BannedTraits[traitName] = nil
+            table.insert(lifted, traitName)
+        end
+    end
+    if #lifted > 0 then
+        print("BanManager: no valid Chaos curse is available, so " .. #lifted .. " curse ban(s) are temporarily lifted")
+    end
+    return lifted
+end
+
+function noBaseChaosAllowed(godKey)
+    local god = Gods[godKey]
+    if god == nil then return false end
+    local anyAllowed = false
+    for _, boon in ipairs(god.Boons) do
+        if not CurrentBans[boon.Key] then
+            if boon.Base then return false end
+            anyAllowed = true
+        end
+    end
+    return anyAllowed
+end
+
+function restoreChaosCurseBans(lifted)
+    if lifted == nil or game.CurrentRun == nil then return end
+    for _, traitName in ipairs(lifted) do
+        game.CurrentRun.BannedTraits[traitName] = true
+    end
+end
+
+function banListWarnings()
+    local warnings = {}
+    if allGodsBanned() then
+        table.insert(warnings, "Banning all gods has no effect. Unban at least one!")
+    end
+    local keys = {}
+    for key in pairs(Gods) do table.insert(keys, key) end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local god = Gods[key]
+        local allBanned, allCursesBanned, anyCurse = #god.Boons > 0, true, false
+        for _, boon in ipairs(god.Boons) do
+            if not CurrentBans[boon.Key] then
+                allBanned = false
+                if boon.Curse then allCursesBanned = false end
+            end
+            if boon.Curse then anyCurse = true end
+        end
+        if god.Npc and allBanned then
+            table.insert(warnings, "Banning all of " .. god.Name .. "'s options has no effect. Unban at least one!")
+        elseif anyCurse and allCursesBanned then
+            table.insert(warnings, "Banning all " .. god.ProfileName .. " has no effect. Unban at least one!")
+        end
+    end
+    if noBaseChaosAllowed("TrialUpgrade_Boons") then
+        table.insert(warnings, "Select at least one (Base) Chaos boon, or expect weird behavior.")
+    end
+    if noBaseChaosAllowed("TrialUpgrade_Curses") then
+        table.insert(warnings, "Select at least one (Base) Chaos curse, or expect weird behavior.")
+    end
+    return warnings
 end
 
 function resetBan(godKey)
@@ -346,10 +558,22 @@ local godColors = {
     HermesUpgrade = 'HermesVoice',
     ArtemisUpgrade = 'ArtemisDamage',
     HadesUpgrade = 'HadesVoice',
+    NPC_Arachne = 'ArachneVoice',
+    NPC_Circe = 'CirceVoice',
+    NPC_Echo = 'EchoVoice',
+    NPC_Icarus = 'IcarusVoice',
+    NPC_Medea = 'MedeaVoice',
+    NPC_Narcissus = 'NarcissusVoice',
+    TrialUpgrade_Boons = 'ChaosVoice',
+    TrialUpgrade_Curses = 'ChaosVoice',
 }
 
 function getColor(godKey)
-    local inGameColor = game.Color[godColors[godKey]] or game.Color.Black
+    local inGameColor = game.Color[godColors[godKey]]
+    if inGameColor == nil and godKey:sub(1, #'WeaponUpgrade') == 'WeaponUpgrade' and game.LootData.WeaponUpgrade ~= nil then
+        inGameColor = game.LootData.WeaponUpgrade.BoonGetColor
+    end
+    inGameColor = inGameColor or game.Color.Black
     return {
         inGameColor[1] / 255,
         inGameColor[2] / 255,

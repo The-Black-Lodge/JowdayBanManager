@@ -23,9 +23,12 @@ function drawMenu()
         return
     end
 
-    if allGodsBanned() then
+    local warnings = banListWarnings()
+    if #warnings > 0 then
         rom.ImGui.PushStyleColor(rom.ImGuiCol.Text, 1, 0.2, 0.2, 1)
-        rom.ImGui.TextWrapped("Banning all gods has no effect. Unban at least one!")
+        for _, warning in ipairs(warnings) do
+            rom.ImGui.TextWrapped(warning)
+        end
         rom.ImGui.PopStyleColor()
         rom.ImGui.Spacing()
     end
@@ -67,26 +70,22 @@ function drawMenu()
     end
     rom.ImGui.Spacing()
 
-    local poolGodKeys = {}
-    local otherGodKeys = {}
+    -- Sections: Primary Gods (the god pool, open), Other Gods (Hermes, story gods and NPCs), Daedalus Hammer
+    -- and Chaos. Gods in a section are sorted by display name.
+    local groups = { pool = {}, other = {}, hammer = {}, chaos = {} }
     for key, data in pairs(Gods) do
-        table.insert(data.Bannable and poolGodKeys or otherGodKeys, key)
+        table.insert(groups[data.Group] or groups.other, key)
     end
-    table.sort(poolGodKeys)
-    table.sort(otherGodKeys)
     local godKeys = {}
-    for _, key in ipairs(poolGodKeys) do table.insert(godKeys, key) end
-    for _, key in ipairs(otherGodKeys) do table.insert(godKeys, key) end
+    for _, groupName in ipairs({ "pool", "other", "hammer", "chaos" }) do
+        table.sort(groups[groupName], function(a, b) return Gods[a].Name < Gods[b].Name end)
+        for _, key in ipairs(groups[groupName]) do table.insert(godKeys, key) end
+    end
 
-    for _, key in ipairs(poolGodKeys) do
-        drawGod(key)
-    end
-    if #poolGodKeys > 0 and #otherGodKeys > 0 then
-        rom.ImGui.Separator()
-    end
-    for _, key in ipairs(otherGodKeys) do
-        drawGod(key)
-    end
+    drawGodSection("Primary Gods", "pool", groups.pool, true)
+    drawGodSection("Other Gods", "other", groups.other)
+    drawGodSection(game.GetDisplayName({ Text = "WeaponUpgrade" }), "hammer", groups.hammer, nil, groups.hammer[1])
+    drawGodSection(game.GetDisplayName({ Text = "NPC_Chaos_01" }), "chaos", groups.chaos, nil, groups.chaos[1])
     rom.ImGui.Spacing()
     local reset = rom.ImGui.Button("Reset All Bans")
     if reset then
@@ -101,7 +100,7 @@ function drawMenu()
 
     rom.ImGui.Spacing()
 
-    if rom.ImGui.CollapsingHeader("Create or Update Profiles") then
+    if rememberedHeader("Create or Update Profiles", "createProfile") then
         rom.ImGui.TextWrapped("Create a new profile, or load an existing profile to update it here.")
         text, selected = rom.ImGui.InputText("Name##saveName", SaveName, 50)
         if selected then SaveName = text end
@@ -145,21 +144,7 @@ function drawMenu()
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0.33, 0, 0, 1)
                 if rom.ImGui.CollapsingHeader(banCount .. " banned###ban" .. tostring(name)) then
                     rom.ImGui.Indent(indent)
-                    for _, godKey in pairs(godKeys) do
-                        local godColor = GodData[godKey].Color
-                        rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].Name)
-                        if Gods[godKey].Bannable and bannedGods[godKey] then
-                            rom.ImGui.SameLine()
-                            rom.ImGui.TextColored(0.75, 0, 0, 1, '(BANNED)')
-                        end
-                        for i, boon in pairs(BoonData[godKey]) do
-                            if banned[boon.Key] then
-                                local boonName = boon.Name
-                                rom.ImGui.BulletText(boonName)
-                                writeBoonRarity(BoonData[boon.Key])
-                            end
-                        end
-                    end
+                    drawProfileBoonList(godKeys, banned, bannedGods, true)
                     rom.ImGui.Unindent(indent)
                 end
                 rom.ImGui.PopStyleColor(3)
@@ -169,17 +154,7 @@ function drawMenu()
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0, 0, 0.33, 1)
                 if rom.ImGui.CollapsingHeader(allowCount .. " allowed###allow" .. tostring(name)) then
                     rom.ImGui.Indent(indent)
-                    for _, godKey in pairs(godKeys) do
-                        local godColor = GodData[godKey].Color
-                        rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].Name)
-                        for i, boon in pairs(BoonData[godKey]) do
-                            if not banned[boon.Key] then
-                                local boonName = boon.Name
-                                rom.ImGui.BulletText(boonName)
-                                writeBoonRarity(BoonData[boon.Key])
-                            end
-                        end
-                    end
+                    drawProfileBoonList(godKeys, banned, bannedGods, false)
                     rom.ImGui.Unindent(indent)
                 end
 
@@ -212,6 +187,32 @@ function drawMenu()
         end
         if saveCount == 0 then
             rom.ImGui.Text("No saved profiles. Try creating one!")
+        end
+    end
+end
+
+-- One list in a saved profile: the banned boons (showBanned) or the allowed boons, under their god.
+-- A god is shown only if it has boons in the list, or if the god itself is banned.
+function drawProfileBoonList(godKeys, banned, bannedGods, showBanned)
+    for _, godKey in ipairs(godKeys) do
+        local godBanned = showBanned and Gods[godKey].Bannable and bannedGods[godKey]
+        local boons = {}
+        for _, boon in ipairs(BoonData[godKey]) do
+            if (banned[boon.Key] == true) == showBanned then
+                table.insert(boons, boon)
+            end
+        end
+        if #boons > 0 or godBanned then
+            local godColor = GodData[godKey].Color
+            rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].ProfileName)
+            if godBanned then
+                rom.ImGui.SameLine()
+                rom.ImGui.TextColored(0.75, 0, 0, 1, '(BANNED)')
+            end
+            for _, boon in ipairs(boons) do
+                rom.ImGui.BulletText(boon.Name)
+                writeBoonRarity(boon)
+            end
         end
     end
 end
@@ -260,6 +261,63 @@ function drawProfilesFileError()
     end
 end
 
+-- A collapsing header that keeps its open state in the UI file. The saved state is set on every frame, so the
+-- BanManager window and the menu bar menu show the same state. A click changes the state, and it is saved.
+-- id: a fixed id, also when the label changes (counts, language).
+function rememberedHeader(label, id, defaultOpen)
+    local state = OpenHeaders[id]
+    if state == nil then state = defaultOpen == true end
+    rom.ImGui.SetNextItemOpen(state, rom.ImGuiCond.Always)
+    local open = rom.ImGui.CollapsingHeader(label .. "###" .. id)
+    if open ~= state then
+        OpenHeaders[id] = open
+        writeUiFile()
+    end
+    return open
+end
+
+-- A top-level section that holds god headers. colorKey: use that god's color for the section header.
+function drawGodSection(label, id, keys, defaultOpen, colorKey)
+    if #keys == 0 then return end
+    local color = colorKey and GodData[colorKey].Color
+    if color then
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, color[1], color[2], color[3], 0.2)
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, color[1], color[2], color[3], 0.5)
+        rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, color[1], color[2], color[3], 0.7)
+    end
+    local open = rememberedHeader(label, "section_" .. id, defaultOpen)
+    if color then rom.ImGui.PopStyleColor(3) end
+    if open then
+        rom.ImGui.Indent()
+        for _, key in ipairs(keys) do
+            drawGod(key)
+        end
+        rom.ImGui.Unindent()
+    end
+end
+
+function drawBoonRow(key, info)
+    local isActive = not CurrentBans[info.Key]
+    if not isActive then rom.ImGui.PushStyleColor(rom.ImGuiCol.Text, 0.75, 0, 0, 1) end
+    local value, checked = rom.ImGui.Checkbox(info.Name, isActive)
+    writeBoonRarity(info)
+    if not isActive then rom.ImGui.PopStyleColor() end
+    if checked then
+        setBan(info.Key, not value)
+    end
+    if isRunBan(info.Key) then
+        rom.ImGui.SameLine()
+        rom.ImGui.TextColored(0.75, 0, 0, 1, '(Run)')
+        rom.ImGui.SameLine()
+        local x = rom.ImGui.GetContentRegionAvail()
+        local width = rom.ImGui.CalcTextSize("Remove") + rom.ImGui.GetFontSize()
+        rom.ImGui.SetCursorPosX(rom.ImGui.GetCursorPosX() + x - width)
+        if rom.ImGui.Button("Remove###runBan" .. key .. info.Key, width, 0) then
+            removeRunBan(info.Key)
+        end
+    end
+end
+
 function drawGod(key)
     local data = Gods[key]
     local godName = data.Name
@@ -284,7 +342,7 @@ function drawGod(key)
         rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, color[1], color[2], color[3], 0.7)
     end
     local headerX = rom.ImGui.GetCursorPosX()
-    local open, notCollapsed = rom.ImGui.CollapsingHeader(headerText .. '###' .. key)
+    local open = rememberedHeader(headerText, key, data.DefaultOpen)
     rom.ImGui.PopStyleColor(3)
     local afterLabelX = headerX + rom.ImGui.GetFontSize() + 3 * rom.ImGui.GetStyle().FramePadding.x
         + rom.ImGui.CalcTextSize(headerText .. ' ')
@@ -302,31 +360,13 @@ function drawGod(key)
         if data.Bannable then
             drawGodBanCheckbox(key, godBanned)
         end
-        for boon, info in pairs(data.Boons) do
-            local isActive = not CurrentBans[info.Key]
-            if not isActive then rom.ImGui.PushStyleColor(rom.ImGuiCol.Text, 0.75, 0, 0, 1) end
-            local value, checked = rom.ImGui.Checkbox(info.Name, isActive)
-            writeBoonRarity(info)
-            if not isActive then rom.ImGui.PopStyleColor() end
-            if checked then
-                setBan(info.Key, not value)
-            end
-            if isRunBan(info.Key) then
-                rom.ImGui.SameLine()
-                rom.ImGui.TextColored(0.75, 0, 0, 1, '(Run)')
-                rom.ImGui.SameLine()
-                local x = rom.ImGui.GetContentRegionAvail()
-                local width = rom.ImGui.CalcTextSize("Remove") + rom.ImGui.GetFontSize()
-                rom.ImGui.SetCursorPosX(rom.ImGui.GetCursorPosX() + x - width)
-                if rom.ImGui.Button("Remove###runBan" .. key .. info.Key, width, 0) then
-                    removeRunBan(info.Key)
-                end
-            end
+        for _, info in ipairs(data.Boons) do
+            drawBoonRow(key, info)
         end
         rom.ImGui.PushStyleColor(rom.ImGuiCol.Button, color[1], color[2], color[3], 0.2)
         rom.ImGui.PushStyleColor(rom.ImGuiCol.ButtonHovered, color[1], color[2], color[3], 0.5)
         rom.ImGui.PushStyleColor(rom.ImGuiCol.ButtonActive, color[1], color[2], color[3], 0.7)
-        local reset = rom.ImGui.Button("Reset " .. godName .. "###reset" .. key)
+        local reset = rom.ImGui.Button("Reset " .. data.ProfileName .. "###reset" .. key)
         rom.ImGui.PopStyleColor(3)
         if reset then
             resetBan(key)
@@ -375,5 +415,8 @@ function writeBoonRarity(info)
     elseif info.Elemental ~= nil then
         rom.ImGui.SameLine()
         rom.ImGui.TextColored(1, 0.29, 1, 1, '(I)')
+    elseif info.Base then
+        rom.ImGui.SameLine()
+        rom.ImGui.TextDisabled('(Base)')
     end
 end

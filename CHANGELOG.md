@@ -15,6 +15,8 @@
 - button to remove vow/run bans
 - more robust error checking
 - checkbox to ban a god entirely (based on [God Banner](https://github.com/adi1998/GodBanner) by zerp)
+- ban lists for Arachne, Circe, Echo, Icarus, Medea, Narcissus, Chaos, and hammers
+- remember which menu sections are open
 
 ## Changed
 - move profiles to toml
