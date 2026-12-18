@@ -18,9 +18,9 @@ function reconcileSavedData(savedActiveBoons)
         local savedBoons = savedActiveBoons[currentGodName]
         if not savedBoons then
             -- New god not in saved data - default all boons to active (not banned)
+            table.insert(changes.newGods, currentGodName)
             for boonKey, _ in pairs(currentBoons) do
                 reconciledData[currentGodName][boonKey] = true
-                table.insert(changes.newGods, currentGodName)
             end
         else
             -- God exists in saved data - reconcile boons
@@ -96,6 +96,7 @@ function validateAllSavedProfiles()
     local profilesWithChanges = {}
     
     for profileName, profileData in pairs(Save) do
+        migrateProfileGodKeys(profileData)
         if profileData.ActiveBoons then
             local _, changes = reconcileSavedData(profileData.ActiveBoons)
             local hasChanges = #changes.missingBoons > 0 or #changes.newBoons > 0 or #changes.missingGods > 0 or #changes.newGods > 0
@@ -116,6 +117,55 @@ function validateAllSavedProfiles()
     end
 end
 
+local function addBoon(godKey, boonKey, color)
+    local boon = { Key = boonKey, Color = color, Name = game.GetDisplayName({ Text = boonKey }) }
+    local trait = game.TraitData[boonKey]
+    if trait ~= nil then
+        if trait.IsDuoBoon then
+            boon.Duo = true
+        elseif trait.IsElementalTrait then
+            boon.Elemental = true
+        elseif trait.RarityLevels ~= nil and trait.RarityLevels.Legendary ~= nil then
+            boon.Legendary = true
+        end
+    end
+
+    ActiveBoons[godKey][boonKey] = true
+    BoonData[boonKey] = boon
+    table.insert(BoonData[godKey], boon)
+    BoonGods[boonKey] = BoonGods[boonKey] or {}
+    table.insert(BoonGods[boonKey], godKey)
+    return boon
+end
+
+local function addGod(godKey, nameTextId, boonLists)
+    local color = getColor(godKey)
+    GodData[godKey] = { Color = color }
+    BoonData[godKey] = {}
+    ActiveBoons[godKey] = {}
+    local boons = {}
+    for _, list in ipairs(boonLists) do
+        for _, boonKey in pairs(list) do
+            table.insert(boons, addBoon(godKey, boonKey, color))
+        end
+    end
+    Gods[godKey] = { Name = game.GetDisplayName({ Text = nameTextId }), NameTextId = nameTextId, Boons = boons }
+end
+
+-- Display names are read once in populateBoons. When the player changes the game language,
+-- read them again so the menu shows the new language.
+function refreshDisplayNamesIfLanguageChanged()
+    local language = game.GetLanguage({})
+    if language == NamesLanguage then return end
+    NamesLanguage = language
+    for _, god in pairs(Gods) do
+        god.Name = game.GetDisplayName({ Text = god.NameTextId })
+        for _, boon in ipairs(god.Boons) do
+            boon.Name = game.GetDisplayName({ Text = boon.Key })
+        end
+    end
+end
+
 function populateBoons()
     -- main gods + hermes
     for upgradeName, upgradeData in pairs(game.LootData) do
@@ -125,116 +175,54 @@ function populateBoons()
                 upgradeData.Traits ~= nil) or
             upgradeName == 'HermesUpgrade'
         then
-            local godName = game.GetDisplayName({ Text = upgradeName })
-            GodData[godName] = { Color = getColor(godName) }
-            BoonData[godName] = {}
-            ActiveBoons[godName] = {}
-            local boons = {}
-            for i, v in pairs(upgradeData.PriorityUpgrades) do
-                local boon = { Name = game.GetDisplayName({ Text = v }), Key = v, Color = getColor(godName) }
-                table.insert(boons, boon)
-                ActiveBoons[godName][v] = true
-                BoonData[v] = boon
-                table.insert(BoonData[godName], boon)
-            end
-            for i, v in pairs(upgradeData.Traits) do
-                local boon = { Key = v, Color = getColor(godName) }
-                local boonName = game.GetDisplayName({ Text = v })
-                if game.TraitData[v].IsDuoBoon then
-                    boon.Duo = true
-                elseif game.TraitData[v].IsElementalTrait then
-                    boon.Elemental = true
-                elseif game.TraitData[v].RarityLevels ~= nil and game.TraitData[v].RarityLevels.Legendary ~= nil then
-                    boon.Legendary = true
-                end
-
-                boon.Name = boonName
-
-                table.insert(boons, boon)
-                ActiveBoons[godName][v] = true
-                BoonData[v] = boon
-                table.insert(BoonData[godName], boon)
-            end
-
-            Gods[upgradeName] = { Name = godName, Boons = boons }
+            addGod(upgradeName, upgradeName, { upgradeData.PriorityUpgrades, upgradeData.Traits })
         end
     end
 
-    -- artemis
-    local artemisBoons = {}
-    ActiveBoons['Artemis'] = {}
-    BoonData['Artemis'] = {}
-    local artemisColor = getColor('Artemis')
-    GodData['Artemis'] = { Color = artemisColor }
-    for _, boonKey in ipairs(game.UnitSetData.NPC_Artemis.NPC_Artemis_Field_01.Traits) do
-        local boon = {
-            Key = boonKey,
-            Color = artemisColor,
-            Name = game.GetDisplayName({ Text = boonKey })
-        }
-        table.insert(artemisBoons, boon)
-        ActiveBoons['Artemis'][boonKey] = true
-        BoonData[boonKey] = boon
-        table.insert(BoonData['Artemis'], boon)
-    end
-    Gods['ArtemisUpgrade'] = { Name = 'Artemis', Boons = artemisBoons }
-    
-    -- hades
-    local hadesBoons = {}
-    ActiveBoons['Hades'] = {}
-    BoonData['Hades'] = {}
-    local hadesColor = getColor('Hades')
-    GodData['Hades'] = { Color = hadesColor }
-    for _, boonKey in ipairs(game.UnitSetData.NPC_Hades.NPC_Hades_Field_01.Traits) do
-        local boon = {
-            Key = boonKey,
-            Color = hadesColor,
-            Name = game.GetDisplayName({ Text = boonKey })
-        }
-        table.insert(hadesBoons, boon)
-        ActiveBoons['Hades'][boonKey] = true
-        BoonData[boonKey] = boon
-        table.insert(BoonData['Hades'], boon)
-    end
-    Gods['HadesUpgrade'] = { Name = 'Hades', Boons = hadesBoons }
-    
-    -- athena
-    local athenaBoons = {}
-    ActiveBoons['Athena'] = {}
-    BoonData['Athena'] = {}
-    local athenaColor = getColor('Athena')
-    GodData['Athena'] = { Color = athenaColor }
-    for _, boonKey in ipairs(game.UnitSetData.NPC_Athena.NPC_Athena_01.Traits) do
-        local boon = {
-            Key = boonKey,
-            Color = athenaColor,
-            Name = game.GetDisplayName({ Text = boonKey })
-        }
-        table.insert(athenaBoons, boon)
-        ActiveBoons['Athena'][boonKey] = true
-        BoonData[boonKey] = boon
-        table.insert(BoonData['Athena'], boon)
-    end
-    Gods['AthenaUpgrade'] = { Name = 'Athena', Boons = athenaBoons }
+    addGod('ArtemisUpgrade', 'ArtemisUpgrade', { game.UnitSetData.NPC_Artemis.NPC_Artemis_Field_01.Traits })
+    addGod('HadesUpgrade', 'NPC_Hades_01', { game.UnitSetData.NPC_Hades.NPC_Hades_Field_01.Traits })
+    addGod('AthenaUpgrade', 'NPC_Athena_01', { game.UnitSetData.NPC_Athena.NPC_Athena_01.Traits })
+    addGod('DionysusUpgrade', 'NPC_Dionysus_01', { game.UnitSetData.NPC_Dionysus.NPC_Dionysus_01.Traits })
 
-    -- dionysus
-    local dionysusBoons = {}
-    ActiveBoons['Dionysus'] = {}
-    BoonData['Dionysus'] = {}
-    local dionysusColor = getColor('Dionysus')
-    GodData['Dionysus'] = { Color = dionysusColor }
-    for _, boonKey in ipairs(game.UnitSetData.NPC_Dionysus.NPC_Dionysus_01.Traits) do
-        local boon = {
-            Key = boonKey,
-            Color = dionysusColor,
-            Name = game.GetDisplayName({ Text = boonKey })
-        }
-        table.insert(dionysusBoons, boon)
-        ActiveBoons['Dionysus'][boonKey] = true
-        BoonData[boonKey] = boon
-        table.insert(BoonData['Dionysus'], boon)
+    NamesLanguage = game.GetLanguage({})
+end
+
+function migrateProfileGodKeys(profile)
+    if profile == nil or profile.ActiveBoons == nil or next(Gods) == nil then return end
+
+    local saved = profile.ActiveBoons
+    local migrated = {}
+    local moved = false
+    local function merge(godKey, boonKey, active)
+        migrated[godKey] = migrated[godKey] or {}
+        if migrated[godKey][boonKey] == nil or active == false then
+            migrated[godKey][boonKey] = active
+        end
     end
-    Gods['DionysusUpgrade'] = { Name = 'Dionysus', Boons = dionysusBoons }
+
+    for godKey, boons in pairs(saved) do
+        if Gods[godKey] ~= nil then
+            for boonKey, active in pairs(boons) do
+                merge(godKey, boonKey, active)
+            end
+        else
+            for boonKey, active in pairs(boons) do
+                local owners = BoonGods[boonKey]
+                if owners ~= nil then
+                    moved = true
+                    for _, owner in ipairs(owners) do
+                        merge(owner, boonKey, active)
+                    end
+                else
+                    merge(godKey, boonKey, active)
+                end
+            end
+        end
+    end
+
+    if moved then
+        profile.ActiveBoons = migrated
+    end
 end
 
 function processBans()
@@ -277,6 +265,8 @@ function saveLoadout(name, description)
 end
 
 function loadLoadout(name)
+    migrateProfileGodKeys(Save[name])
+
     -- Reconcile saved data with current boon structure
     local reconciledData, changes = reconcileSavedData(Save[name].ActiveBoons)
     
@@ -307,7 +297,8 @@ function deleteLoadout(name)
     game.SaveCheckpoint({ DevSaveName = game.CreateDevSaveName(game.CurrentRun) })
 end
 
-function getBanCounts(name, godNames)
+function getBanCounts(name, godKeys)
+    migrateProfileGodKeys(Save[name])
     local boonList = Save[name].ActiveBoons
     local banCount = 0
     local allowCount = 0
@@ -319,8 +310,8 @@ function getBanCounts(name, godNames)
             seenDuoBan[k] = false
         end
     end
-    for _, godName in pairs(godNames) do
-        for boon, active in pairs(boonList[godName]) do
+    for _, godKey in pairs(godKeys) do
+        for boon, active in pairs(boonList[godKey] or {}) do
             if active == true and (seenDuoAllow[boon] == nil or seenDuoAllow[boon] == false) then
                 allowCount = allowCount + 1
                 seenDuoAllow[boon] = true
@@ -335,41 +326,29 @@ function getBanCounts(name, godNames)
 end
 
 -- this is just so it'll match with the colors i picked for dps meter
-function getColor(name)
-    local color = {}
-    local inGameColor = game.Color.Black
-    if name == 'Aphrodite' then
-        inGameColor = game.Color.AphroditeDamage
-    elseif name == 'Apollo' then
-        inGameColor = game.Color.ApolloDamageLight
-    elseif name == 'Ares' then
-        inGameColor = game.Color.AresDamageLight
-    elseif name == 'Athena' then
-        inGameColor = game.Color.AthenaDamageLight
-    elseif name == 'Demeter' then
-        inGameColor = game.Color.DemeterDamage
-    elseif name == 'Dionysus' then
-        inGameColor = game.Color.DionysusDamage
-    elseif name == 'Hera' then
-        inGameColor = game.Color.HeraDamage
-    elseif name == 'Hestia' then
-        inGameColor = game.Color.HestiaDamageLight
-    elseif name == 'Hephaestus' then
-        inGameColor = game.Color.HephaestusDamage
-    elseif name == 'Poseidon' then
-        inGameColor = game.Color.PoseidonDamage
-    elseif name == 'Zeus' then
-        inGameColor = game.Color.ZeusDamageLight
-    elseif name == 'Hermes' then
-        inGameColor = game.Color.HermesVoice
-    elseif name == 'Artemis' then
-        inGameColor = game.Color.ArtemisDamage
-    elseif name == 'Hades' then
-        inGameColor = game.Color.HadesVoice
-    end
-    color[1] = inGameColor[1] / 255
-    color[2] = inGameColor[2] / 255
-    color[3] = inGameColor[3] / 255
-    color[4] = inGameColor[4] / 255
-    return color
+local godColors = {
+    AphroditeUpgrade = 'AphroditeDamage',
+    ApolloUpgrade = 'ApolloDamageLight',
+    AresUpgrade = 'AresDamageLight',
+    AthenaUpgrade = 'AthenaDamageLight',
+    DemeterUpgrade = 'DemeterDamage',
+    DionysusUpgrade = 'DionysusDamage',
+    HeraUpgrade = 'HeraDamage',
+    HestiaUpgrade = 'HestiaDamageLight',
+    HephaestusUpgrade = 'HephaestusDamage',
+    PoseidonUpgrade = 'PoseidonDamage',
+    ZeusUpgrade = 'ZeusDamageLight',
+    HermesUpgrade = 'HermesVoice',
+    ArtemisUpgrade = 'ArtemisDamage',
+    HadesUpgrade = 'HadesVoice',
+}
+
+function getColor(godKey)
+    local inGameColor = game.Color[godColors[godKey]] or game.Color.Black
+    return {
+        inGameColor[1] / 255,
+        inGameColor[2] / 255,
+        inGameColor[3] / 255,
+        inGameColor[4] / 255,
+    }
 end

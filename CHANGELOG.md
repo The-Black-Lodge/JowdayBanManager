@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## Fixed
+- use internal names for keys instead
+- older profiles (ex. pre-athena/dio) should no longer cause a crash
+
+## Added
+- localization should work now
+
 ## [0.2.1] - 2025-11-28
 
 ## [0.2.0] - 2025-09-26

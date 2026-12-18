@@ -18,37 +18,33 @@ rom.gui.add_to_menu_bar(function()
 end)
 
 function drawMenu()
+    refreshDisplayNamesIfLanguageChanged()
+
     local godKeys = {}
     for key, _ in pairs(Gods) do
         table.insert(godKeys, key)
     end
     table.sort(godKeys)
 
-    local godNames = {}
-    for name, _ in pairs(ActiveBoons) do
-        table.insert(godNames, name)
-    end
-    table.sort(godNames)
-
     for _, key in pairs(godKeys) do
         local data = Gods[key]
         local godName = data.Name
         local numBoons = #data.Boons or 0
         local numTrue = 0
-        for _, value in pairs(ActiveBoons[godName]) do
+        for _, value in pairs(ActiveBoons[key]) do
             if value == true then numTrue = numTrue + 1 end
         end
         local headerText = godName .. ' ' .. numTrue .. '/' .. numBoons
 
-        local color = getColor(godName)
+        local color = GodData[key].Color
         rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, color[1], color[2], color[3], 0.2)
         rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, color[1], color[2], color[3], 0.5)
         rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, color[1], color[2], color[3], 0.7)
-        local open, notCollapsed = rom.ImGui.CollapsingHeader(headerText .. '###' .. godName)
+        local open, notCollapsed = rom.ImGui.CollapsingHeader(headerText .. '###' .. key)
         rom.ImGui.PopStyleColor(3)
         if open == true then
             for boon, info in pairs(data.Boons) do
-                local isActive = ActiveBoons[godName][info.Key]
+                local isActive = ActiveBoons[key][info.Key]
                 if not isActive then rom.ImGui.PushStyleColor(rom.ImGuiCol.Text, 0.75, 0, 0, 1) end
                 local value, checked = rom.ImGui.Checkbox(info.Name, isActive)
                 writeBoonRarity(info)
@@ -59,16 +55,16 @@ function drawMenu()
                     else
                         game.CurrentRun.BannedTraits[info.Key] = true
                     end
-                    ActiveBoons[godName][info.Key] = value
+                    ActiveBoons[key][info.Key] = value
                 end
             end
             rom.ImGui.PushStyleColor(rom.ImGuiCol.Button, color[1], color[2], color[3], 0.2)
             rom.ImGui.PushStyleColor(rom.ImGuiCol.ButtonHovered, color[1], color[2], color[3], 0.5)
             rom.ImGui.PushStyleColor(rom.ImGuiCol.ButtonActive, color[1], color[2], color[3], 0.7)
-            local reset = rom.ImGui.Button("Reset " .. godName)
+            local reset = rom.ImGui.Button("Reset " .. godName .. "###reset" .. key)
             rom.ImGui.PopStyleColor(3)
             if reset then
-                resetBan(godName)
+                resetBan(key)
             end
         end
     end
@@ -111,23 +107,24 @@ function drawMenu()
         rom.ImGui.Text("Saved Profiles")
         local saveCount = 0
         for _, name in pairs(saveKeys) do
-            local boonList = Save[name].ActiveBoons
             saveCount = saveCount + 1
             local indent = 38
             if rom.ImGui.CollapsingHeader(tostring(name)) then
                 rom.ImGui.TextWrapped(Save[name].Description)
                 rom.ImGui.Indent(indent)
-                local banCount, allowCount = getBanCounts(tostring(name), godNames)
+                local banCount, allowCount = getBanCounts(tostring(name), godKeys)
+                local boonList = Save[name].ActiveBoons
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, 0.09, 0, 0, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, 0.18, 0, 0, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0.33, 0, 0, 1)
                 if rom.ImGui.CollapsingHeader(banCount .. " banned###ban" .. tostring(name)) then
                     rom.ImGui.Indent(indent)
-                    for _, godName in pairs(godNames) do
-                        local godColor = GodData[godName].Color
-                        rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, godName)
-                        for i, boon in pairs(BoonData[godName]) do
-                            if boonList[godName][boon.Key] == false then
+                    for _, godKey in pairs(godKeys) do
+                        local godColor = GodData[godKey].Color
+                        rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].Name)
+                        local godBoons = boonList[godKey] or {}
+                        for i, boon in pairs(BoonData[godKey]) do
+                            if godBoons[boon.Key] == false then
                                 local boonName = boon.Name
                                 rom.ImGui.BulletText(boonName)
                                 writeBoonRarity(BoonData[boon.Key])
@@ -143,11 +140,12 @@ function drawMenu()
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0, 0, 0.33, 1)
                 if rom.ImGui.CollapsingHeader(allowCount .. " allowed###allow" .. tostring(name)) then
                     rom.ImGui.Indent(indent)
-                    for _, godName in pairs(godNames) do
-                        local godColor = GodData[godName].Color
-                        rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, godName)
-                        for i, boon in pairs(BoonData[godName]) do
-                            if boonList[godName][boon.Key] == true then
+                    for _, godKey in pairs(godKeys) do
+                        local godColor = GodData[godKey].Color
+                        rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].Name)
+                        local godBoons = boonList[godKey] or {}
+                        for i, boon in pairs(BoonData[godKey]) do
+                            if godBoons[boon.Key] == true then
                                 local boonName = boon.Name
                                 rom.ImGui.BulletText(boonName)
                                 writeBoonRarity(BoonData[boon.Key])

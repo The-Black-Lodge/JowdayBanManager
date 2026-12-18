@@ -32,6 +32,7 @@ local function on_ready()
     GodData = {}
     ActiveBoons = {}
     BoonData = {}
+    BoonGods = {}
     Save = {}
     SaveName = "Name"
     SaveDesc = "My bans"
