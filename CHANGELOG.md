@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## Fixed
+- no longer modifies the user's save, preventing softlocks
+- use internal names for keys instead
+- older profiles (ex. pre-athena/dio) should no longer cause a crash
+- properly differentiate forsaking bans vs. mod bans
+- unloading a profile now resets all bans
+
+## Added
+- localization should work now
+- checkbox to apply current ban list on run start
+- no longer require user to create a profile
+- button to remove vow/run bans
+- more robust error checking
+- checkbox to ban a god entirely (based on [God Banner](https://github.com/adi1998/GodBanner) by zerp)
+- ban lists for Arachne, Circe, Echo, Icarus, Medea, Narcissus, Chaos, and hammers
+- remember which menu sections are open
+
+## Changed
+- move profiles to toml
+- saved profiles show their banned gods first, and the counts now say "X boon(s) banned/allowed"
+
 ## [0.2.1] - 2025-11-28
 
 ## [0.2.0] - 2025-09-26

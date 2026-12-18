@@ -3,4 +3,5 @@
 
 return {
   enabled = true;
+  LoadOnRunStart = true;
 }

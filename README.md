@@ -1,25 +1,22 @@
 # Ban Manager
 Allows you to manage which boons will show up during your run! \
-![main](https://github.com/The-Black-Lodge/JowdayBanManager/assets/7319207/d527f297-d564-4221-8ee5-3878efdc34b0)
+<img width="308" height="513" alt="image" src="https://github.com/user-attachments/assets/78d0c035-e302-44fd-9441-d47182f24530" />
 
-## Read first!
-Suggested steps for using BanManager:
-1. Before starting your run, create your ban list by unchecking boons you don't want to see.
-2. Save your profile.
-3. Begin a new run.
-4. Load your profile.
-
-## About the checkboxes
-- Checkbox changes are applied immediately!
-- Creating a Profile is not necessary if you just want to experiment with the checkboxes.
-
-## A few notes on Profiles
-- Profiles do NOT load automatically!
-- Profiles are saved to your save slot.
-- Profiles can be reused.
-- Deleting a Profile does NOT wipe out your current bans.
-
----
+## 0.3.x Update! (Dec 2026)
+- No longer store profiles in the player save
+- Fixed softlock bug
+- Fixed crash when loading old profiles
+- Auto-load profile when starting a run
+- Ban a God from showing up entirely
+- New ban lists added!
+  - Daedalus Hammer
+  - Arachne
+  - Circe
+  - Echo
+  - Icarus
+  - Medea
+  - Narcissus
+  - Chaos - manage Boon and Curse separately
 
 ### Saving a profile
 Open up the "Create or Update Profiles" section: \
@@ -28,5 +25,5 @@ Give your profile a name and optional description, and save! This can also be us
 
 ### Loading a profile
 Open your profile in the "Saved Profiles" section: \
-![loading](https://github.com/The-Black-Lodge/JowdayBanManager/assets/7319207/65e4b24b-84b5-4560-b13b-741ccf497229) \
+<img width="308" height="527" alt="image" src="https://github.com/user-attachments/assets/cc89c308-fd54-4a49-9751-a2247d9481c1" /> \
 From here, you can load your profile into your current run, or delete it.
