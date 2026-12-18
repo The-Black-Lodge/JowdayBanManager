@@ -7,6 +7,7 @@
 - use internal names for keys instead
 - older profiles (ex. pre-athena/dio) should no longer cause a crash
 - properly differentiate forsaking bans vs. mod bans
+- unloading a profile now resets all bans
 
 ## Added
 - localization should work now
@@ -20,6 +21,7 @@
 
 ## Changed
 - move profiles to toml
+- saved profiles show their banned gods first, and the counts now say "X boon(s) banned/allowed"
 
 ## [0.2.1] - 2025-11-28
 

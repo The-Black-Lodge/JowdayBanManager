@@ -139,10 +139,11 @@ function drawMenu()
                 local banCount, allowCount = getBanCounts(name)
                 local banned = getBanSet(Save[name])
                 local bannedGods = getGodBanSet(Save[name])
+                drawProfileGodBans(godKeys, bannedGods)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, 0.09, 0, 0, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, 0.18, 0, 0, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0.33, 0, 0, 1)
-                if rom.ImGui.CollapsingHeader(banCount .. " banned###ban" .. tostring(name)) then
+                if rom.ImGui.CollapsingHeader(boonCountText(banCount) .. " banned###ban" .. tostring(name)) then
                     rom.ImGui.Indent(indent)
                     drawProfileBoonList(godKeys, banned, bannedGods, true)
                     rom.ImGui.Unindent(indent)
@@ -152,7 +153,7 @@ function drawMenu()
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.Header, 0, 0, 0.09, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderHovered, 0, 0, 0.18, 1)
                 rom.ImGui.PushStyleColor(rom.ImGuiCol.HeaderActive, 0, 0, 0.33, 1)
-                if rom.ImGui.CollapsingHeader(allowCount .. " allowed###allow" .. tostring(name)) then
+                if rom.ImGui.CollapsingHeader(boonCountText(allowCount) .. " allowed###allow" .. tostring(name)) then
                     rom.ImGui.Indent(indent)
                     drawProfileBoonList(godKeys, banned, bannedGods, false)
                     rom.ImGui.Unindent(indent)
@@ -189,6 +190,27 @@ function drawMenu()
             rom.ImGui.Text("No saved profiles. Try creating one!")
         end
     end
+end
+
+function boonCountText(count)
+    if count == 1 then return "1 boon" end
+    return count .. " boons"
+end
+
+function drawProfileGodBans(godKeys, bannedGods)
+    local first = true
+    for _, godKey in ipairs(godKeys) do
+        if Gods[godKey].Bannable and bannedGods[godKey] then
+            if first then
+                rom.ImGui.Text("Banned gods:")
+                first = false
+            end
+            local godColor = GodData[godKey].Color
+            rom.ImGui.Bullet()
+            rom.ImGui.TextColored(godColor[1], godColor[2], godColor[3], 1, Gods[godKey].ProfileName)
+        end
+    end
+    if not first then rom.ImGui.Spacing() end
 end
 
 -- One list in a saved profile: the banned boons (showBanned) or the allowed boons, under their god.

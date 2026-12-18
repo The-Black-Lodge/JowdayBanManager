@@ -471,7 +471,7 @@ end
 
 function unloadProfile()
     LoadedProfile = nil
-    writeProfilesFile()
+    resetAllBans()
 end
 
 function saveDefaultProfile()
