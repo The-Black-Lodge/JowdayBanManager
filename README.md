@@ -2,7 +2,7 @@
 Allows you to manage which boons will show up during your run! \
 <img width="308" height="513" alt="image" src="https://github.com/user-attachments/assets/78d0c035-e302-44fd-9441-d47182f24530" />
 
-## 0.2.0 Update! (Dec 2026)
+## 0.3.x Update! (Dec 2026)
 - No longer store profiles in the player save
 - Fixed softlock bug
 - Fixed crash when loading old profiles
