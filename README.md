@@ -27,3 +27,9 @@ Give your profile a name and optional description, and save! This can also be us
 Open your profile in the "Saved Profiles" section: \
 <img width="308" height="527" alt="image" src="https://github.com/user-attachments/assets/cc89c308-fd54-4a49-9751-a2247d9481c1" /> \
 From here, you can load your profile into your current run, or delete it.
+
+## AI Disclosure (added Dec. 2026)
+- Code assistance was used for:
+  - bug/crash fixes
+  - new features in 0.3.x
+  - model used: Opus 5.5
