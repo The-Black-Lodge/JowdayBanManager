@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## Fixed
+- make sure droppable gods behaves
+
+## Added
+- godsapi gods should show up properly now (ex. venti)
+- (W) label for wrath of olympus
+
 ## [0.3.0] - 2026-12-18
 
 ## Fixed
