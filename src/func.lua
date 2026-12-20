@@ -1,6 +1,14 @@
 ---@meta _
 ---@diagnostic disable
 
+-- The Droppable Gods mod (zannc) adds these gods to the god pool. Each one gets a new loot key. The value is the key
+-- of the same god from the field encounter, which this mod uses for the color.
+local droppableGods = {
+    ['zannc-Droppable_Gods-ArtemisUpgrade'] = 'ArtemisUpgrade',
+    ['zannc-Droppable_Gods-AthenaUpgrade'] = 'AthenaUpgrade',
+    ['zannc-Droppable_Gods-DionysusUpgrade'] = 'DionysusUpgrade',
+}
+
 local function displayName(textId)
     local name = game.GetDisplayName({ Text = textId }) or textId
     name = name:gsub("{[#!][^}]*}", ""):gsub("%s+", " ")
@@ -8,15 +16,53 @@ local function displayName(textId)
 end
 
 
+-- A rarity that a mod adds with GodsAPI (CreateCustomRarity), for example Wrath from Wrath of Olympus. A boon gets
+-- the rarity through InheritFrom. Do not use RarityLevels for these boons: GodsAPI copies the inherited values in
+-- on_all_mods_loaded, which can run before or after this mod reads the boons.
+local function customRarity(trait)
+    for _, parentName in ipairs(trait.InheritFrom or {}) do
+        local parent = game.TraitData[parentName]
+        if parent ~= nil and parent.CustomRarityColor ~= nil and type(parent.Name) == "string" then
+            local c = parent.CustomRarityColor
+            return {
+                Label = "(" .. parent.Name:sub(1, 1):upper() .. ")",
+                Color = { (c[1] or 255) / 255, (c[2] or 255) / 255, (c[3] or 255) / 255 },
+            }
+        end
+    end
+    return nil
+end
+
+-- The value of a trait field, from the trait or from a trait in its InheritFrom list. The game copies inherited
+-- values when it loads, but for boons that mods add, GodsAPI copies them in on_all_mods_loaded. That can run after
+-- this mod reads the boons, for example for the Duos of Venti (InheritFrom SynergyTrait).
+local function traitValue(trait, field, seen)
+    if trait[field] ~= nil then return trait[field] end
+    seen = seen or {}
+    if seen[trait] then return nil end
+    seen[trait] = true
+    for _, parentName in ipairs(trait.InheritFrom or {}) do
+        local parent = game.TraitData[parentName]
+        if parent ~= nil then
+            local value = traitValue(parent, field, seen)
+            if value ~= nil then return value end
+        end
+    end
+    return nil
+end
+
 local function addBoon(godKey, boonKey, color)
     local boon = { Key = boonKey, Color = color, Name = displayName(boonKey) }
     local trait = game.TraitData[boonKey]
     if trait ~= nil then
-        if trait.IsDuoBoon then
+        -- writeBoonRarity shows the custom rarity label in place of the other labels.
+        boon.CustomRarity = customRarity(trait)
+        local rarityLevels = traitValue(trait, "RarityLevels")
+        if traitValue(trait, "IsDuoBoon") then
             boon.Duo = true
-        elseif trait.IsElementalTrait then
+        elseif traitValue(trait, "IsElementalTrait") then
             boon.Elemental = true
-        elseif trait.RarityLevels ~= nil and trait.RarityLevels.Legendary ~= nil then
+        elseif rarityLevels ~= nil and rarityLevels.Legendary ~= nil then
             boon.Legendary = true
         end
     end
@@ -45,19 +91,27 @@ local function addGod(godKey, nameTextId, boonLists, args)
     local curses = {}
     for _, key in ipairs(args.Curses or {}) do curses[key] = true end
     local boons = {}
+    -- A boon can be in a list more than one time. GodsAPI uses one table for PriorityUpgrades and WeaponUpgrades
+    -- when a mod gives WeaponUpgrades, and then adds each weapon boon to the two (for example Venti).
+    local added = {}
     for _, list in ipairs(boonLists) do
         for _, boonKey in pairs(list) do
-            local boon = addBoon(godKey, boonKey, color)
-            if args.NoRarityMarks then
-                boon.Duo, boon.Legendary, boon.Elemental = nil, nil, nil
+            if not added[boonKey] then
+                added[boonKey] = true
+                local boon = addBoon(godKey, boonKey, color)
+                if args.NoRarityMarks then
+                    boon.Duo, boon.Legendary, boon.Elemental, boon.CustomRarity = nil, nil, nil, nil
+                end
+                boon.Curse = curses[boonKey]
+                boon.Base = args.Base and args.Base[boonKey]
+                table.insert(boons, boon)
             end
-            boon.Curse = curses[boonKey]
-            boon.Base = args.Base and args.Base[boonKey]
-            table.insert(boons, boon)
         end
     end
     local lootData = game.LootData[godKey]
-    local bannable = lootData ~= nil and lootData.GodLoot == true and not lootData.DebugOnly
+    -- Droppable Gods can set DebugOnly on a god for one run (its RandomOneGod option), so do not use DebugOnly for it.
+    local bannable = lootData ~= nil and lootData.GodLoot == true
+        and (not lootData.DebugOnly or droppableGods[godKey] ~= nil)
     local god = {
         NameTextId = nameTextId,
         Boons = boons,
@@ -142,6 +196,34 @@ function baseChaosTraitsFirst(traitNames)
     return base, baseSet
 end
 
+-- The gods that give boons in a field encounter, not from the god pool.
+local encounterGods = {
+    { Key = 'ArtemisUpgrade', NameTextId = 'ArtemisUpgrade', Unit = { 'NPC_Artemis', 'NPC_Artemis_Field_01' } },
+    { Key = 'HadesUpgrade', NameTextId = 'NPC_Hades_01', Unit = { 'NPC_Hades', 'NPC_Hades_Field_01' } },
+    { Key = 'AthenaUpgrade', NameTextId = 'NPC_Athena_01', Unit = { 'NPC_Athena', 'NPC_Athena_01' } },
+    { Key = 'DionysusUpgrade', NameTextId = 'NPC_Dionysus_01', Unit = { 'NPC_Dionysus', 'NPC_Dionysus_01' } },
+}
+
+local function encounterGodFor(droppableKey)
+    for _, encounter in ipairs(encounterGods) do
+        if encounter.Key == droppableGods[droppableKey] then return encounter end
+    end
+    return nil
+end
+
+-- True if every boon of the encounter god is also in the list of the god from the pool that has that key.
+-- Droppable Gods gives the god in the pool the same boons as the encounter, unless its splitTraits option is on.
+local function poolGodHasAllBoons(poolKey, encounterTraits)
+    local god = Gods[poolKey]
+    if god == nil then return false end
+    local inPool = {}
+    for _, boon in ipairs(god.Boons) do inPool[boon.Key] = true end
+    for _, traitName in pairs(encounterTraits) do
+        if not inPool[traitName] then return false end
+    end
+    return true
+end
+
 function populateBoons()
     -- main gods + hermes
     for upgradeName, upgradeData in pairs(game.LootData) do
@@ -151,14 +233,25 @@ function populateBoons()
                 upgradeData.Traits ~= nil) or
             upgradeName == 'HermesUpgrade'
         then
-            addGod(upgradeName, upgradeName, { upgradeData.PriorityUpgrades, upgradeData.Traits })
+            local encounter = encounterGodFor(upgradeName)
+            local nameTextId = encounter and encounter.NameTextId or upgradeName
+            addGod(upgradeName, nameTextId, { upgradeData.PriorityUpgrades, upgradeData.Traits })
         end
     end
 
-    addGod('ArtemisUpgrade', 'ArtemisUpgrade', { game.UnitSetData.NPC_Artemis.NPC_Artemis_Field_01.Traits })
-    addGod('HadesUpgrade', 'NPC_Hades_01', { game.UnitSetData.NPC_Hades.NPC_Hades_Field_01.Traits })
-    addGod('AthenaUpgrade', 'NPC_Athena_01', { game.UnitSetData.NPC_Athena.NPC_Athena_01.Traits })
-    addGod('DionysusUpgrade', 'NPC_Dionysus_01', { game.UnitSetData.NPC_Dionysus.NPC_Dionysus_01.Traits })
+    -- If Droppable Gods put a god in the pool with all of its boons, show only that god, not the encounter god too.
+    -- A boon ban applies to the two versions, because they use the same boon.
+    local poolKeyFor = {}
+    for droppableKey, encounterKey in pairs(droppableGods) do
+        if Gods[droppableKey] ~= nil then poolKeyFor[encounterKey] = droppableKey end
+    end
+    for _, encounter in ipairs(encounterGods) do
+        local traits = game.UnitSetData[encounter.Unit[1]][encounter.Unit[2]].Traits
+        local poolKey = poolKeyFor[encounter.Key]
+        if poolKey == nil or not poolGodHasAllBoons(poolKey, traits) then
+            addGod(encounter.Key, encounter.NameTextId, { traits })
+        end
+    end
 
     for setName in pairs(NpcChoiceFunctions) do
         local unitSet = game.UnitSetData[setName]
@@ -569,15 +662,20 @@ local godColors = {
 }
 
 function getColor(godKey)
-    local inGameColor = game.Color[godColors[godKey]]
+    local inGameColor = game.Color[godColors[droppableGods[godKey] or godKey]]
     if inGameColor == nil and godKey:sub(1, #'WeaponUpgrade') == 'WeaponUpgrade' and game.LootData.WeaponUpgrade ~= nil then
         inGameColor = game.LootData.WeaponUpgrade.BoonGetColor
     end
+    -- A god that a mod adds with GodsAPI (for example Venti) has no entry in godColors. Use the color of its boon drop.
+    local lootData = game.LootData[godKey]
+    if inGameColor == nil and lootData ~= nil and type(lootData.LootColor) == "table" then
+        inGameColor = lootData.LootColor
+    end
     inGameColor = inGameColor or game.Color.Black
     return {
-        inGameColor[1] / 255,
-        inGameColor[2] / 255,
-        inGameColor[3] / 255,
-        inGameColor[4] / 255,
+        (inGameColor[1] or 0) / 255,
+        (inGameColor[2] or 0) / 255,
+        (inGameColor[3] or 0) / 255,
+        (inGameColor[4] or 255) / 255,
     }
 end

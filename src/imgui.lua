@@ -428,7 +428,11 @@ function boldText(text, x)
 end
 
 function writeBoonRarity(info)
-    if info.Duo ~= nil then
+    if info.CustomRarity ~= nil then
+        local c = info.CustomRarity.Color
+        rom.ImGui.SameLine()
+        rom.ImGui.TextColored(c[1], c[2], c[3], 1, info.CustomRarity.Label)
+    elseif info.Duo ~= nil then
         rom.ImGui.SameLine()
         rom.ImGui.TextColored(0.82, 1, 0.38, 1, '(D)')
     elseif info.Legendary ~= nil then
